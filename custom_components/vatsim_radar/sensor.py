@@ -12,6 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.loader import async_get_loaded_integration
 
 from .api import FavoriteList
 from .const import DOMAIN
@@ -48,6 +49,25 @@ _COUNT_SENSORS: tuple[
 )
 
 
+def _build_device_info(
+    hass: HomeAssistant, entry: ConfigEntry, lists: tuple[FavoriteList, ...]
+) -> DeviceInfo:
+    """Build shared device metadata from the account and installed integration."""
+    user_ids = {
+        str(favorite_list.user_id)
+        for favorite_list in lists
+        if favorite_list.user_id is not None and str(favorite_list.user_id)
+    }
+    device_name = user_ids.pop() if len(user_ids) == 1 else "VATSIM Radar"
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    assert version is not None
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name=device_name,
+        manufacturer=f"VATSIM Radar v{version}",
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -55,6 +75,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up overview sensors and dynamically track lists and favorites."""
     coordinator: VatsimRadarCoordinator = entry.runtime_data
+    device_info = _build_device_info(hass, entry, coordinator.data.lists)
     entities: dict[str, SensorEntity] = {}
 
     def add_entity(key: str, entity: SensorEntity) -> SensorEntity | None:
@@ -74,7 +95,9 @@ async def async_setup_entry(
 
     initial_entities: list[SensorEntity] = []
     for key, name, value, icon in _COUNT_SENSORS:
-        entity = VatsimRadarCountSensor(coordinator, entry, key, name, value, icon)
+        entity = VatsimRadarCountSensor(
+            coordinator, entry, key, name, value, icon, device_info
+        )
         entities[key] = entity
         initial_entities.append(entity)
 
@@ -92,7 +115,9 @@ async def async_setup_entry(
         for favorite_list in coordinator.data.lists:
             entity = add_entity(
                 f"list_{favorite_list.list_id}",
-                VatsimRadarListSensor(coordinator, entry, favorite_list.list_id),
+                VatsimRadarListSensor(
+                    coordinator, entry, favorite_list.list_id, device_info
+                ),
             )
             if entity is not None:
                 new_entities.append(entity)
@@ -100,7 +125,7 @@ async def async_setup_entry(
         for cid in coordinator.data.favorites:
             entity = add_entity(
                 f"favorite_{cid}",
-                VatsimRadarFavoriteSensor(coordinator, entry, cid),
+                VatsimRadarFavoriteSensor(coordinator, entry, cid, device_info),
             )
             if entity is not None:
                 new_entities.append(entity)
@@ -111,14 +136,16 @@ async def async_setup_entry(
     for favorite_list in coordinator.data.lists:
         entity = add_entity(
             f"list_{favorite_list.list_id}",
-            VatsimRadarListSensor(coordinator, entry, favorite_list.list_id),
+            VatsimRadarListSensor(
+                coordinator, entry, favorite_list.list_id, device_info
+            ),
         )
         if entity is not None:
             initial_entities.append(entity)
     for cid in coordinator.data.favorites:
         entity = add_entity(
             f"favorite_{cid}",
-            VatsimRadarFavoriteSensor(coordinator, entry, cid),
+            VatsimRadarFavoriteSensor(coordinator, entry, cid, device_info),
         )
         if entity is not None:
             initial_entities.append(entity)
@@ -133,12 +160,16 @@ class VatsimRadarSensor(CoordinatorEntity[VatsimRadarCoordinator], SensorEntity)
     _attr_has_entity_name = True
 
     def __init__(
-        self, coordinator: VatsimRadarCoordinator, entry: ConfigEntry, key: str
+        self,
+        coordinator: VatsimRadarCoordinator,
+        entry: ConfigEntry,
+        key: str,
+        device_info: DeviceInfo | None = None,
     ) -> None:
         """Initialize a sensor with a stable unique ID."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_{key}"
-        self._attr_device_info = DeviceInfo(
+        self._attr_device_info = device_info or DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name="VATSIM Radar",
             manufacturer="VATSIM Radar",
@@ -156,9 +187,10 @@ class VatsimRadarCountSensor(VatsimRadarSensor):
         name: str,
         value: Callable[[RadarSnapshot], int],
         icon: str,
+        device_info: DeviceInfo | None = None,
     ) -> None:
         """Initialize an overview counter."""
-        super().__init__(coordinator, entry, key)
+        super().__init__(coordinator, entry, key, device_info)
         self._attr_name = name
         self._attr_icon = icon
         self._value = value
@@ -173,10 +205,14 @@ class VatsimRadarListSensor(VatsimRadarSensor):
     """A single favorite list and its member details."""
 
     def __init__(
-        self, coordinator: VatsimRadarCoordinator, entry: ConfigEntry, list_id: str
+        self,
+        coordinator: VatsimRadarCoordinator,
+        entry: ConfigEntry,
+        list_id: str,
+        device_info: DeviceInfo | None = None,
     ) -> None:
         """Initialize a favorite-list counter."""
-        super().__init__(coordinator, entry, f"list_{list_id}")
+        super().__init__(coordinator, entry, f"list_{list_id}", device_info)
         self._list_id = list_id
         self._attr_icon = "mdi:format-list-bulleted"
 
@@ -237,10 +273,14 @@ class VatsimRadarFavoriteSensor(VatsimRadarSensor):
     """An individual favorite's live online/offline status."""
 
     def __init__(
-        self, coordinator: VatsimRadarCoordinator, entry: ConfigEntry, cid: str
+        self,
+        coordinator: VatsimRadarCoordinator,
+        entry: ConfigEntry,
+        cid: str,
+        device_info: DeviceInfo | None = None,
     ) -> None:
         """Initialize a favorite status sensor."""
-        super().__init__(coordinator, entry, f"favorite_{cid}")
+        super().__init__(coordinator, entry, f"favorite_{cid}", device_info)
         self._cid = cid
 
     @property

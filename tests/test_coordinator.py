@@ -28,6 +28,7 @@ from custom_components.vatsim_radar.sensor import (
     VatsimRadarCountSensor,
     VatsimRadarFavoriteSensor,
     VatsimRadarListSensor,
+    _build_device_info,
     async_setup_entry as async_setup_sensor_entry,
 )
 
@@ -133,6 +134,46 @@ def test_sensors_keep_list_owner_and_membership_comments(hass: Any) -> None:
     assert favorite_sensor.icon == "mdi:account-off"
 
 
+@pytest.mark.parametrize(
+    ("lists", "expected_name"),
+    [
+        (_favorite_list(), "1234"),
+        ((), "VATSIM Radar"),
+        (
+            (
+                _favorite_list()[0],
+                FavoriteList(
+                    list_id="other",
+                    name="Other",
+                    user_id=5678,
+                    color=None,
+                    list_type=None,
+                    show_in_menu=None,
+                    users=(),
+                ),
+            ),
+            "VATSIM Radar",
+        ),
+    ],
+)
+def test_device_info_uses_account_identifier_and_installed_version(
+    hass: Any, lists: tuple[FavoriteList, ...], expected_name: str
+) -> None:
+    """Use one unambiguous owner ID and the version from the loaded manifest."""
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "device-entry"
+
+    with patch(
+        "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
+        return_value=Mock(version="0.1.0"),
+    ):
+        device_info = _build_device_info(hass, entry, lists)
+
+    assert device_info["name"] == expected_name
+    assert device_info["manufacturer"] == "VATSIM Radar v0.1.0"
+    assert device_info["identifiers"] == {(DOMAIN, "device-entry")}
+
+
 def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
     """Choose descriptive icons for summaries and online favorite types."""
     snapshot = build_snapshot(
@@ -226,6 +267,10 @@ async def test_removed_favorite_sensor_is_removed_from_home_assistant(
         patch(
             "custom_components.vatsim_radar.sensor.er.async_get",
             return_value=entity_registry,
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
+            return_value=Mock(version="0.1.0"),
         ),
         patch.object(
             coordinator,
