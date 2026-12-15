@@ -46,15 +46,18 @@ class MockSession:
 
 
 @pytest.mark.asyncio
-async def test_favorite_request_sends_bearer_token() -> None:
-    """Send the token only in the Radar authorization header."""
+async def test_favorite_request_sends_json_and_bearer_headers() -> None:
+    """Send JSON accept and bearer authorization headers to Radar."""
     session = MockSession(MockResponse(200, []))
     client = VatsimRadarApiClient(session, "test-secret")
 
     assert await client.async_get_favorite_lists() == ()
 
     _, kwargs = session.calls[0]
-    assert kwargs["headers"] == {"Authorization": "Bearer test-secret"}
+    assert kwargs["headers"] == {
+        "Accept": "application/json",
+        "Authorization": "Bearer test-secret",
+    }
 
 
 def test_parse_multiple_lists_and_preserve_metadata() -> None:
@@ -190,6 +193,7 @@ async def test_token_input_is_normalized_before_authorization(
     await client.async_get_favorite_lists()
 
     assert session.calls[0][1]["headers"] == {
+        "Accept": "application/json",
         "Authorization": f"Bearer {expected_token}"
     }
 

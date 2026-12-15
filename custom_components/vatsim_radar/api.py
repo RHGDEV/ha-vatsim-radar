@@ -94,7 +94,12 @@ class VatsimRadarApiClient:
     async def _async_get_json(self, url: str, *, authenticated: bool) -> Any:
         """Fetch and decode JSON without exposing request credentials."""
         headers = (
-            {"Authorization": f"Bearer {self._access_token}"} if authenticated else None
+            {
+                "Accept": "application/json",
+                "Cookie": f"access-token={self._access_token}",
+            }
+            if authenticated
+            else None
         )
         async with self._session.get(
             url,

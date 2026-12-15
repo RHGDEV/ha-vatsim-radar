@@ -17,7 +17,9 @@ from custom_components.vatsim_radar.const import CONF_ACCESS_TOKEN, DOMAIN
 
 
 @pytest.mark.asyncio
-async def test_valid_token_creates_entry_with_normalized_value(hass) -> None:
+async def test_valid_token_creates_entry_with_normalized_value(
+    hass, enable_custom_integrations
+) -> None:
     """Validate a normalized token and store the same value in the entry."""
     with (
         patch(
@@ -45,7 +47,7 @@ async def test_valid_token_creates_entry_with_normalized_value(hass) -> None:
 
 @pytest.mark.asyncio
 async def test_invalid_token_shows_auth_error_without_exposing_value(
-    hass, caplog
+    hass, caplog, enable_custom_integrations
 ) -> None:
     """Rejected credentials show a useful form error and are not logged."""
     secret = "rejected-token-do-not-log"
@@ -78,7 +80,9 @@ async def test_invalid_token_shows_auth_error_without_exposing_value(
 
 
 @pytest.mark.asyncio
-async def test_malformed_token_is_rejected_before_request(hass) -> None:
+async def test_malformed_token_is_rejected_before_request(
+    hass, enable_custom_integrations
+) -> None:
     """Malformed quoted input is reported locally without contacting Radar."""
     with patch(
         "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
@@ -105,7 +109,7 @@ async def test_malformed_token_is_rejected_before_request(hass) -> None:
 )
 @pytest.mark.asyncio
 async def test_rate_limit_and_connectivity_errors_are_distinct(
-    hass, failure, expected_error
+    hass, failure, expected_error, enable_custom_integrations
 ) -> None:
     """Show different config-flow errors for throttling and connectivity."""
     with (
