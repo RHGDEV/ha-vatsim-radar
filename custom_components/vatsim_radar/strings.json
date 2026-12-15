@@ -3,21 +3,21 @@
     "step": {
       "user": {
         "title": "Connect to VATSIM Radar",
-        "description": "Enter the access token from your VATSIM Radar account.",
+        "description": "Paste only the value of the access-token cookie, not the access-token= prefix or other cookies.",
         "data": {
           "access_token": "VATSIM Radar access token"
         }
       },
       "reauth_confirm": {
         "title": "Update VATSIM Radar token",
-        "description": "The stored token was rejected. Enter a replacement access token.",
+        "description": "The stored token was rejected. Paste only the value of the access-token cookie, not the access-token= prefix or other cookies.",
         "data": {
           "access_token": "VATSIM Radar access token"
         }
       }
     },
     "error": {
-      "invalid_token": "Enter a non-empty token without unmatched quotation marks.",
+      "invalid_token": "Enter a non-empty access-token cookie value without invalid cookie characters or unmatched quotation marks.",
       "invalid_auth": "The access token was rejected.",
       "cannot_connect": "Unable to connect to VATSIM Radar.",
       "rate_limited": "The service is temporarily rate limiting requests. Try again later."

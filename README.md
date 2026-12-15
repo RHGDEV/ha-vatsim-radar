@@ -35,18 +35,20 @@ are built into the integration.
    **Integration** as the category.
 3. Install **VATSIM Radar** and restart Home Assistant.
 4. Open **Settings → Devices & services → Add integration**, search for
-   **VATSIM Radar**, and enter your access token.
+   **VATSIM Radar**, and paste only the value of your `access-token` cookie.
 5. To change polling, open the integration's **Configure** options.
 
 ## Getting a token
 
 Sign in to VATSIM Radar through its normal VATSIM Connect login. Copy the
-`access-token` cookie value from your browser's site-storage/cookie tools and
-paste it into the integration's config flow. Do not share or publish the token.
+value of the `access-token` cookie from your browser's site-storage/cookie tools
+and paste only that value into the integration's config flow. Do not include
+`access-token=` or other cookies from the browser's Cookie header. Do not share
+or publish the token.
 The form trims surrounding whitespace and removes one matching pair of pasted
 quotation marks before validating and storing the token.
-The integration sends it only as an `Authorization: Bearer` header to
-`https://vatsim-radar.com/api/user/lists`.
+The integration sends it as `Cookie: access-token=<value>` with
+`Accept: application/json` to `https://vatsim-radar.com/api/user/lists`.
 
 This initial release uses a manually supplied token. The Radar API's supported
 public OAuth client, redirect, token-exchange, and refresh details are not
@@ -66,8 +68,8 @@ sensor retains that list's own comment for the favorite.
 ## Troubleshooting
 
 - **Invalid access token / reauthentication requested:** copy a fresh
-  `access-token` cookie from a logged-in VATSIM Radar session and submit it in
-  the reauthentication flow.
+  value of the `access-token` cookie from a logged-in VATSIM Radar session and
+  submit only that value in the reauthentication flow.
 - **Cannot connect:** check Home Assistant's internet access and verify that
   `vatsim-radar.com` and `data.vatsim.net` are reachable.
 - **Rate limited:** increase the update interval in the integration options.

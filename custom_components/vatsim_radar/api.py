@@ -97,6 +97,7 @@ class VatsimRadarApiClient:
             {
                 "Accept": "application/json",
                 "Cookie": f"access-token={self._access_token}",
+                "User-Agent": "HomeAssistant/2026.1.1",
             }
             if authenticated
             else None
@@ -127,7 +128,7 @@ class VatsimRadarApiClient:
 
 
 def normalize_access_token(access_token: str) -> str:
-    """Trim pasted whitespace and one matching pair of surrounding quotes."""
+    """Trim pasted whitespace and validate a cookie-safe token value."""
     token = access_token.strip()
     if not token:
         raise VatsimRadarInvalidTokenError("Access token is empty")
@@ -144,6 +145,15 @@ def normalize_access_token(access_token: str) -> str:
             raise VatsimRadarInvalidTokenError(
                 "Access token has invalid surrounding quotation marks"
             )
+    if any(
+        not character.isascii()
+        or not 0x21 <= ord(character) <= 0x7E
+        or character in {'"', ",", ";", "\\"}
+        for character in token
+    ):
+        raise VatsimRadarInvalidTokenError(
+            "Access token contains characters that are not valid in a cookie value"
+        )
     return token
 
 

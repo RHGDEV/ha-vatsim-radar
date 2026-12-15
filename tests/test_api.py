@@ -46,18 +46,20 @@ class MockSession:
 
 
 @pytest.mark.asyncio
-async def test_favorite_request_sends_json_and_bearer_headers() -> None:
-    """Send JSON accept and bearer authorization headers to Radar."""
+async def test_favorite_request_sends_cookie_accept_and_user_agent_headers() -> None:
+    """Send the access-token cookie and expected headers to Radar."""
     session = MockSession(MockResponse(200, []))
-    client = VatsimRadarApiClient(session, "test-secret")
+    client = VatsimRadarApiClient(session, "test-token")
 
     assert await client.async_get_favorite_lists() == ()
 
     _, kwargs = session.calls[0]
     assert kwargs["headers"] == {
         "Accept": "application/json",
-        "Authorization": "Bearer test-secret",
+        "Cookie": "access-token=test-token",
+        "User-Agent": "PostmanRuntime/2.6.0",
     }
+    assert "Authorization" not in kwargs["headers"]
 
 
 def test_parse_multiple_lists_and_preserve_metadata() -> None:
@@ -183,7 +185,7 @@ async def test_api_failure_is_explicit() -> None:
     ],
 )
 @pytest.mark.asyncio
-async def test_token_input_is_normalized_before_authorization(
+async def test_token_input_is_normalized_before_cookie_authentication(
     submitted_token: str, expected_token: str
 ) -> None:
     """Remove pasted outer whitespace and one matching quote pair."""
@@ -194,7 +196,8 @@ async def test_token_input_is_normalized_before_authorization(
 
     assert session.calls[0][1]["headers"] == {
         "Accept": "application/json",
-        "Authorization": f"Bearer {expected_token}"
+        "Cookie": f"access-token={expected_token}",
+        "User-Agent": "PostmanRuntime/2.6.0",
     }
 
 
@@ -213,3 +216,17 @@ def test_invalid_token_format_is_rejected_without_disclosing_token(
     }
     if submitted_token:
         assert submitted_token not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "submitted_token", ["token;other=value", "token\r\nInjected: true"]
+)
+def test_cookie_unsafe_token_is_rejected_without_disclosing_token(
+    submitted_token: str,
+) -> None:
+    """Reject values that could alter the Cookie header."""
+    with pytest.raises(VatsimRadarInvalidTokenError) as error:
+        VatsimRadarApiClient(MockSession(MockResponse(200, [])), submitted_token)
+
+    assert "not valid in a cookie value" in str(error.value)
+    assert submitted_token not in str(error.value)
