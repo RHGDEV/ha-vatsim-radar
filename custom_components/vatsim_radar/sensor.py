@@ -178,6 +178,7 @@ class VatsimRadarListSensor(VatsimRadarSensor):
             return None
         return {
             "list_id": favorite_list.list_id,
+            "user_id": favorite_list.user_id,
             "color": favorite_list.color,
             "type": favorite_list.list_type,
             "show_in_menu": favorite_list.show_in_menu,
@@ -186,7 +187,6 @@ class VatsimRadarListSensor(VatsimRadarSensor):
                     "cid": favorite.cid,
                     "name": favorite.name,
                     "comment": favorite.comment,
-                    "user_id": favorite.user_id,
                 }
                 for favorite in favorite_list.users
             ],
@@ -251,7 +251,7 @@ class VatsimRadarFavoriteSensor(VatsimRadarSensor):
                     "list_id": list_id,
                     "name": self._list_name(list_id),
                     "comment": membership.comment,
-                    "user_id": membership.user_id,
+                    "user_id": self._list_user_id(list_id),
                 }
                 for list_id, membership in favorite.memberships
             ],
@@ -262,6 +262,17 @@ class VatsimRadarFavoriteSensor(VatsimRadarSensor):
         return next(
             (
                 favorite_list.name
+                for favorite_list in self.coordinator.data.lists
+                if favorite_list.list_id == list_id
+            ),
+            None,
+        )
+
+    def _list_user_id(self, list_id: str) -> str | int | None:
+        """Return the owner ID stored on the list containing this favorite."""
+        return next(
+            (
+                favorite_list.user_id
                 for favorite_list in self.coordinator.data.lists
                 if favorite_list.list_id == list_id
             ),

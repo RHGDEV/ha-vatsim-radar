@@ -17,6 +17,7 @@
       }
     },
     "error": {
+      "invalid_token": "Enter a non-empty token without unmatched quotation marks.",
       "invalid_auth": "The access token was rejected.",
       "cannot_connect": "Unable to connect to VATSIM Radar.",
       "rate_limited": "The service is temporarily rate limiting requests. Try again later."

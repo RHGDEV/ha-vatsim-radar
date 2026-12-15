@@ -43,6 +43,8 @@ are built into the integration.
 Sign in to VATSIM Radar through its normal VATSIM Connect login. Copy the
 `access-token` cookie value from your browser's site-storage/cookie tools and
 paste it into the integration's config flow. Do not share or publish the token.
+The form trims surrounding whitespace and removes one matching pair of pasted
+quotation marks before validating and storing the token.
 The integration sends it only as an `Authorization: Bearer` header to
 `https://vatsim-radar.com/api/user/lists`.
 

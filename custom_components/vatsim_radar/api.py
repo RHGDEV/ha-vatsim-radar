@@ -18,6 +18,10 @@ class VatsimRadarAuthenticationError(VatsimRadarApiError):
     """The supplied Radar access token was rejected."""
 
 
+class VatsimRadarInvalidTokenError(VatsimRadarApiError):
+    """The supplied token is empty or incorrectly quoted."""
+
+
 class VatsimRadarRateLimitError(VatsimRadarApiError):
     """An API request was rate limited."""
 
@@ -37,7 +41,6 @@ class Favorite:
     cid: str
     name: str
     comment: str | None
-    user_id: str | int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +49,7 @@ class FavoriteList:
 
     list_id: str
     name: str
+    user_id: str | int | None
     color: str | None
     list_type: str | None
     show_in_menu: bool | None
@@ -75,7 +79,7 @@ class VatsimRadarApiClient:
 
     def __init__(self, session: aiohttp.ClientSession, access_token: str) -> None:
         self._session = session
-        self._access_token = access_token
+        self._access_token = normalize_access_token(access_token)
 
     async def async_get_favorite_lists(self) -> tuple[FavoriteList, ...]:
         """Return the authenticated user's favorite lists."""
@@ -117,6 +121,27 @@ class VatsimRadarApiClient:
                 ) from err
 
 
+def normalize_access_token(access_token: str) -> str:
+    """Trim pasted whitespace and one matching pair of surrounding quotes."""
+    token = access_token.strip()
+    if not token:
+        raise VatsimRadarInvalidTokenError("Access token is empty")
+
+    starts_quoted = token[0] in {"'", '"'}
+    ends_quoted = token[-1] in {"'", '"'}
+    if starts_quoted or ends_quoted:
+        if not starts_quoted or token[0] != token[-1]:
+            raise VatsimRadarInvalidTokenError(
+                "Access token has unmatched quotation marks"
+            )
+        token = token[1:-1].strip()
+        if not token or token[0] in {"'", '"'} or token[-1] in {"'", '"'}:
+            raise VatsimRadarInvalidTokenError(
+                "Access token has invalid surrounding quotation marks"
+            )
+    return token
+
+
 def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
     """Parse Radar's list response while retaining list and user metadata."""
     if not isinstance(payload, list):
@@ -130,6 +155,12 @@ def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
             )
         list_id = _required_text(raw_list, "id", "favorite list")
         name = _required_text(raw_list, "name", "favorite list")
+        raw_user_id = raw_list.get("userId")
+        user_id = (
+            raw_user_id
+            if isinstance(raw_user_id, (str, int)) and not isinstance(raw_user_id, bool)
+            else None
+        )
         raw_users = raw_list.get("users", [])
         if not isinstance(raw_users, list):
             raise VatsimRadarApiError("Favorite-list users were not a list")
@@ -143,13 +174,11 @@ def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
             cid = _required_text(raw_user, "cid", "favorite")
             user_name = _required_text(raw_user, "name", "favorite")
             comment = raw_user.get("comment")
-            user_id = raw_user.get("userId")
             users.append(
                 Favorite(
                     cid=cid,
                     name=user_name,
                     comment=None if comment is None else str(comment),
-                    user_id=user_id if isinstance(user_id, (str, int)) else None,
                 )
             )
 
@@ -160,6 +189,7 @@ def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
             FavoriteList(
                 list_id=list_id,
                 name=name,
+                user_id=user_id,
                 color=None if color is None else str(color),
                 list_type=None if list_type is None else str(list_type),
                 show_in_menu=(show_in_menu if isinstance(show_in_menu, bool) else None),

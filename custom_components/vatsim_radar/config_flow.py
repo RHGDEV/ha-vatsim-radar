@@ -16,7 +16,9 @@ from .api import (
     VatsimRadarApiClient,
     VatsimRadarApiError,
     VatsimRadarAuthenticationError,
+    VatsimRadarInvalidTokenError,
     VatsimRadarRateLimitError,
+    normalize_access_token,
 )
 from .const import (
     CONF_ACCESS_TOKEN,
@@ -53,7 +55,11 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(DOMAIN)
             self._abort_if_unique_id_configured()
             try:
-                await self._async_validate_token(user_input[CONF_ACCESS_TOKEN])
+                access_token = await self._async_validate_token(
+                    user_input[CONF_ACCESS_TOKEN]
+                )
+            except VatsimRadarInvalidTokenError:
+                errors["base"] = "invalid_token"
             except VatsimRadarAuthenticationError:
                 errors["base"] = "invalid_auth"
             except VatsimRadarRateLimitError:
@@ -63,7 +69,7 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 return self.async_create_entry(
                     title="VATSIM Radar",
-                    data={CONF_ACCESS_TOKEN: user_input[CONF_ACCESS_TOKEN]},
+                    data={CONF_ACCESS_TOKEN: access_token},
                 )
 
         return self.async_show_form(
@@ -83,7 +89,11 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                await self._async_validate_token(user_input[CONF_ACCESS_TOKEN])
+                access_token = await self._async_validate_token(
+                    user_input[CONF_ACCESS_TOKEN]
+                )
+            except VatsimRadarInvalidTokenError:
+                errors["base"] = "invalid_token"
             except VatsimRadarAuthenticationError:
                 errors["base"] = "invalid_auth"
             except VatsimRadarRateLimitError:
@@ -94,7 +104,7 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 entry = self._get_reauth_entry()
                 return self.async_update_reload_and_abort(
                     entry,
-                    data_updates={CONF_ACCESS_TOKEN: user_input[CONF_ACCESS_TOKEN]},
+                    data_updates={CONF_ACCESS_TOKEN: access_token},
                 )
 
         return self.async_show_form(
@@ -103,10 +113,12 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_validate_token(self, access_token: str) -> None:
-        """Validate credentials without logging or retaining them in an error."""
+    async def _async_validate_token(self, access_token: str) -> str:
+        """Normalize and validate credentials without exposing them."""
+        access_token = normalize_access_token(access_token)
         api = VatsimRadarApiClient(async_get_clientsession(self.hass), access_token)
         await api.async_get_favorite_lists()
+        return access_token
 
     @staticmethod
     @callback

@@ -23,6 +23,10 @@ from custom_components.vatsim_radar.coordinator import (
     VatsimRadarCoordinator,
     build_snapshot,
 )
+from custom_components.vatsim_radar.sensor import (
+    VatsimRadarFavoriteSensor,
+    VatsimRadarListSensor,
+)
 
 
 def _favorite_list() -> tuple[FavoriteList, ...]:
@@ -31,13 +35,14 @@ def _favorite_list() -> tuple[FavoriteList, ...]:
         FavoriteList(
             list_id="watch",
             name="Watch",
+            user_id=1234,
             color="red",
             list_type="private",
             show_in_menu=True,
             users=(
-                Favorite("1001", "Pilot", "pilot note", 1),
-                Favorite("2002", "Controller", None, 2),
-                Favorite("3003", "Offline", "offline note", 3),
+                Favorite("1001", "Pilot", "pilot note"),
+                Favorite("2002", "Controller", None),
+                Favorite("3003", "Offline", "offline note"),
             ),
         ),
     )
@@ -52,6 +57,7 @@ def test_offline_favorite_is_retained_and_counted() -> None:
     assert snapshot.offline_favorites == 3
     assert snapshot.favorites["3003"].online is False
     assert snapshot.favorites["3003"].memberships[0][1].comment == "offline note"
+    assert snapshot.lists[0].user_id == 1234
 
 
 def test_online_pilots_and_controllers_are_counted_separately() -> None:
@@ -85,10 +91,11 @@ def test_favorite_in_multiple_lists_has_one_status_and_all_comments() -> None:
     second_list = FavoriteList(
         list_id="second",
         name="Second",
+        user_id="account-2",
         color=None,
         list_type=None,
         show_in_menu=None,
-        users=(Favorite("1001", "Pilot", "second note", 4),),
+        users=(Favorite("1001", "Pilot", "second note"),),
     )
 
     snapshot = build_snapshot((first_list, second_list), {})
@@ -99,6 +106,26 @@ def test_favorite_in_multiple_lists_has_one_status_and_all_comments() -> None:
         "pilot note",
         "second note",
     ]
+
+
+def test_sensors_keep_list_owner_and_membership_comments(hass: Any) -> None:
+    """Expose the owner on list attributes and comments on their memberships."""
+    coordinator = _coordinator(hass, MockApi())
+    coordinator.data = build_snapshot(_favorite_list(), {})
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "sensor-entry"
+
+    list_sensor = VatsimRadarListSensor(coordinator, entry, "watch")
+    favorite_sensor = VatsimRadarFavoriteSensor(coordinator, entry, "1001")
+
+    assert list_sensor.extra_state_attributes["user_id"] == 1234
+    assert list_sensor.extra_state_attributes["users"][0] == {
+        "cid": "1001",
+        "name": "Pilot",
+        "comment": "pilot note",
+    }
+    assert favorite_sensor.extra_state_attributes["lists"][0]["comment"] == "pilot note"
+    assert favorite_sensor.extra_state_attributes["lists"][0]["user_id"] == 1234
 
 
 class MockApi:

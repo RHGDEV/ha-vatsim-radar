@@ -10,6 +10,7 @@ from custom_components.vatsim_radar.api import (
     VatsimRadarApiClient,
     VatsimRadarApiError,
     VatsimRadarAuthenticationError,
+    VatsimRadarInvalidTokenError,
     parse_favorite_lists,
     parse_live_activity,
 )
@@ -63,6 +64,7 @@ def test_parse_multiple_lists_and_preserve_metadata() -> None:
             {
                 "id": 7,
                 "name": "Local",
+                "userId": 18,
                 "color": "#123456",
                 "type": "private",
                 "showInMenu": True,
@@ -71,7 +73,6 @@ def test_parse_multiple_lists_and_preserve_metadata() -> None:
                         "cid": 1001,
                         "name": "Pilot One",
                         "comment": "Arrives on Fridays",
-                        "userId": 18,
                     }
                 ],
             },
@@ -89,12 +90,12 @@ def test_parse_multiple_lists_and_preserve_metadata() -> None:
     assert len(lists) == 2
     assert lists[0].list_id == "7"
     assert lists[0].name == "Local"
+    assert lists[0].user_id == 18
     assert lists[0].color == "#123456"
     assert lists[0].list_type == "private"
     assert lists[0].show_in_menu is True
     assert lists[0].users[0].cid == "1001"
     assert lists[0].users[0].comment == "Arrives on Fridays"
-    assert lists[0].users[0].user_id == 18
     assert lists[1].users == ()
 
 
@@ -168,3 +169,43 @@ async def test_api_failure_is_explicit() -> None:
 
     with pytest.raises(VatsimRadarApiError, match="HTTP 503"):
         await client.async_get_favorite_lists()
+
+
+@pytest.mark.parametrize(
+    ("submitted_token", "expected_token"),
+    [
+        ("  token-value \r\n", "token-value"),
+        ('  "token-value"  ', "token-value"),
+        (" ' token-value ' ", "token-value"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_token_input_is_normalized_before_authorization(
+    submitted_token: str, expected_token: str
+) -> None:
+    """Remove pasted outer whitespace and one matching quote pair."""
+    session = MockSession(MockResponse(200, []))
+    client = VatsimRadarApiClient(session, submitted_token)
+
+    await client.async_get_favorite_lists()
+
+    assert session.calls[0][1]["headers"] == {
+        "Authorization": f"Bearer {expected_token}"
+    }
+
+
+@pytest.mark.parametrize("submitted_token", ["", "  ", '"unfinished', "unfinished'"])
+def test_invalid_token_format_is_rejected_without_disclosing_token(
+    submitted_token: str,
+) -> None:
+    """Reject empty and mismatched quoted input locally."""
+    with pytest.raises(VatsimRadarInvalidTokenError) as error:
+        VatsimRadarApiClient(MockSession(MockResponse(200, [])), submitted_token)
+
+    assert str(error.value) in {
+        "Access token is empty",
+        "Access token has unmatched quotation marks",
+        "Access token has invalid surrounding quotation marks",
+    }
+    if submitted_token:
+        assert submitted_token not in str(error.value)
