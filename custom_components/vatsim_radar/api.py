@@ -97,7 +97,7 @@ class VatsimRadarApiClient:
             {
                 "Accept": "application/json",
                 "Cookie": f"access-token={self._access_token}",
-                "User-Agent": "HomeAssistant/2026.1.1",
+                "User-Agent": "HomeAssistantRuntime",
             }
             if authenticated
             else None

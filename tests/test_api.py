@@ -57,7 +57,7 @@ async def test_favorite_request_sends_cookie_accept_and_user_agent_headers() -> 
     assert kwargs["headers"] == {
         "Accept": "application/json",
         "Cookie": "access-token=test-token",
-        "User-Agent": "PostmanRuntime/2.6.0",
+        "User-Agent": "HomeAssistantRuntime",
     }
     assert "Authorization" not in kwargs["headers"]
 
@@ -197,7 +197,7 @@ async def test_token_input_is_normalized_before_cookie_authentication(
     assert session.calls[0][1]["headers"] == {
         "Accept": "application/json",
         "Cookie": f"access-token={expected_token}",
-        "User-Agent": "PostmanRuntime/2.6.0",
+        "User-Agent": "HomeAssistantRuntime",
     }
 
 

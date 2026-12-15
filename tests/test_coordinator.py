@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
@@ -24,8 +25,10 @@ from custom_components.vatsim_radar.coordinator import (
     build_snapshot,
 )
 from custom_components.vatsim_radar.sensor import (
+    VatsimRadarCountSensor,
     VatsimRadarFavoriteSensor,
     VatsimRadarListSensor,
+    async_setup_entry as async_setup_sensor_entry,
 )
 
 
@@ -126,6 +129,147 @@ def test_sensors_keep_list_owner_and_membership_comments(hass: Any) -> None:
     }
     assert favorite_sensor.extra_state_attributes["lists"][0]["comment"] == "pilot note"
     assert favorite_sensor.extra_state_attributes["lists"][0]["user_id"] == 1234
+    assert list_sensor.icon == "mdi:format-list-bulleted"
+    assert favorite_sensor.icon == "mdi:account-off"
+
+
+def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
+    """Choose descriptive icons for summaries and online favorite types."""
+    snapshot = build_snapshot(
+        _favorite_list(),
+        {
+            "1001": Activity(cid="1001", name="Pilot", callsign="UAL123", kind="pilot"),
+            "2002": Activity(
+                cid="2002",
+                name="Controller",
+                callsign="KSEA_TWR",
+                kind="controller",
+            ),
+        },
+    )
+    coordinator = _coordinator(hass, MockApi())
+    coordinator.data = snapshot
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "icon-entry"
+
+    pilot = VatsimRadarFavoriteSensor(coordinator, entry, "1001")
+    controller = VatsimRadarFavoriteSensor(coordinator, entry, "2002")
+    counts = (
+        VatsimRadarCountSensor(
+            coordinator,
+            entry,
+            "total_favorites",
+            "Total favorites",
+            lambda data: data.total_favorites,
+            "mdi:account-group",
+        ),
+        VatsimRadarCountSensor(
+            coordinator,
+            entry,
+            "online_favorites",
+            "Online favorites",
+            lambda data: data.online_favorites,
+            "mdi:account-check",
+        ),
+        VatsimRadarCountSensor(
+            coordinator,
+            entry,
+            "offline_favorites",
+            "Offline favorites",
+            lambda data: data.offline_favorites,
+            "mdi:account-off",
+        ),
+        VatsimRadarCountSensor(
+            coordinator,
+            entry,
+            "online_pilots",
+            "Online pilots",
+            lambda data: 1,
+            "mdi:airplane",
+        ),
+        VatsimRadarCountSensor(
+            coordinator,
+            entry,
+            "online_controllers",
+            "Online controllers",
+            lambda data: 1,
+            "mdi:radio-tower",
+        ),
+    )
+
+    assert pilot.icon == "mdi:airplane"
+    assert controller.icon == "mdi:radio-tower"
+    assert [sensor.icon for sensor in counts] == [
+        "mdi:account-group",
+        "mdi:account-check",
+        "mdi:account-off",
+        "mdi:airplane",
+        "mdi:radio-tower",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_removed_favorite_sensor_is_removed_from_home_assistant(
+    hass: Any,
+) -> None:
+    """Remove a favorite entity and registry entry when its list membership ends."""
+    coordinator = _coordinator(hass, MockApi())
+    coordinator.data = build_snapshot(_favorite_list(), {})
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "remove-entry"
+    entry.runtime_data = coordinator
+    add_entities = Mock()
+    entity_registry = Mock()
+    listeners: list[Callable[[], None]] = []
+
+    with (
+        patch(
+            "custom_components.vatsim_radar.sensor.er.async_get",
+            return_value=entity_registry,
+        ),
+        patch.object(
+            coordinator,
+            "async_add_listener",
+            side_effect=lambda listener: listeners.append(listener) or (lambda: None),
+        ),
+    ):
+        await async_setup_sensor_entry(hass, entry, add_entities)
+
+        favorite_sensor = next(
+            entity
+            for entity in add_entities.call_args.args[0]
+            if isinstance(entity, VatsimRadarFavoriteSensor)
+            and entity.unique_id.endswith("favorite_1001")
+        )
+        favorite_sensor.entity_id = "sensor.pilot"
+        favorite_sensor.registry_entry = Mock(entity_id="sensor.pilot")
+        favorite_sensor.hass = hass
+        favorite_sensor.async_remove = AsyncMock()
+
+        current_list = _favorite_list()[0]
+        coordinator.data = build_snapshot(
+            (
+                FavoriteList(
+                    list_id=current_list.list_id,
+                    name=current_list.name,
+                    user_id=current_list.user_id,
+                    color=current_list.color,
+                    list_type=current_list.list_type,
+                    show_in_menu=current_list.show_in_menu,
+                    users=tuple(
+                        favorite
+                        for favorite in current_list.users
+                        if favorite.cid != "1001"
+                    ),
+                ),
+            ),
+            {},
+        )
+        listeners[0]()
+        await hass.async_block_till_done()
+
+    favorite_sensor.async_remove.assert_awaited_once_with(force_remove=True)
+    entity_registry.async_remove.assert_called_once_with("sensor.pilot")
 
 
 class MockApi:

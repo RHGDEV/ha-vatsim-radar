@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -16,15 +17,33 @@ from .api import FavoriteList
 from .const import DOMAIN
 from .coordinator import FavoriteStatus, RadarSnapshot, VatsimRadarCoordinator
 
-_COUNT_SENSORS: tuple[tuple[str, str, Callable[[RadarSnapshot], int]], ...] = (
-    ("total_favorites", "Total favorites", lambda data: data.total_favorites),
-    ("online_favorites", "Online favorites", lambda data: data.online_favorites),
-    ("offline_favorites", "Offline favorites", lambda data: data.offline_favorites),
-    ("online_pilots", "Online pilots", lambda data: data.online_pilots),
+_COUNT_SENSORS: tuple[
+    tuple[str, str, Callable[[RadarSnapshot], int], str], ...
+] = (
+    (
+        "total_favorites",
+        "Total favorites",
+        lambda data: data.total_favorites,
+        "mdi:account-group",
+    ),
+    (
+        "online_favorites",
+        "Online favorites",
+        lambda data: data.online_favorites,
+        "mdi:account-check",
+    ),
+    (
+        "offline_favorites",
+        "Offline favorites",
+        lambda data: data.offline_favorites,
+        "mdi:account-off",
+    ),
+    ("online_pilots", "Online pilots", lambda data: data.online_pilots, "mdi:airplane"),
     (
         "online_controllers",
         "Online controllers",
         lambda data: data.online_controllers,
+        "mdi:radio-tower",
     ),
 )
 
@@ -44,13 +63,31 @@ async def async_setup_entry(
         entities[key] = entity
         return entity
 
+    async def async_remove_entity(entity: SensorEntity) -> None:
+        """Remove an obsolete dynamic entity and its registry entry."""
+        if entity.registry_entry is None:
+            return
+        entity_id = entity.registry_entry.entity_id
+        if entity.hass is hass:
+            await entity.async_remove(force_remove=True)
+        er.async_get(hass).async_remove(entity_id)
+
     initial_entities: list[SensorEntity] = []
-    for key, name, value in _COUNT_SENSORS:
-        entity = VatsimRadarCountSensor(coordinator, entry, key, name, value)
+    for key, name, value, icon in _COUNT_SENSORS:
+        entity = VatsimRadarCountSensor(coordinator, entry, key, name, value, icon)
         entities[key] = entity
         initial_entities.append(entity)
 
-    def add_dynamic_entities() -> None:
+    def update_dynamic_entities() -> None:
+        """Reconcile dynamic entities with the latest favorite lists."""
+        desired_keys = {
+            f"list_{favorite_list.list_id}" for favorite_list in coordinator.data.lists
+        } | {f"favorite_{cid}" for cid in coordinator.data.favorites}
+        for key, entity in tuple(entities.items()):
+            if key.startswith(("list_", "favorite_")) and key not in desired_keys:
+                del entities[key]
+                hass.async_create_task(async_remove_entity(entity))
+
         new_entities: list[SensorEntity] = []
         for favorite_list in coordinator.data.lists:
             entity = add_entity(
@@ -87,7 +124,7 @@ async def async_setup_entry(
             initial_entities.append(entity)
 
     async_add_entities(initial_entities)
-    entry.async_on_unload(coordinator.async_add_listener(add_dynamic_entities))
+    entry.async_on_unload(coordinator.async_add_listener(update_dynamic_entities))
 
 
 class VatsimRadarSensor(CoordinatorEntity[VatsimRadarCoordinator], SensorEntity):
@@ -118,10 +155,12 @@ class VatsimRadarCountSensor(VatsimRadarSensor):
         key: str,
         name: str,
         value: Callable[[RadarSnapshot], int],
+        icon: str,
     ) -> None:
         """Initialize an overview counter."""
         super().__init__(coordinator, entry, key)
         self._attr_name = name
+        self._attr_icon = icon
         self._value = value
 
     @property
@@ -139,6 +178,7 @@ class VatsimRadarListSensor(VatsimRadarSensor):
         """Initialize a favorite-list counter."""
         super().__init__(coordinator, entry, f"list_{list_id}")
         self._list_id = list_id
+        self._attr_icon = "mdi:format-list-bulleted"
 
     @property
     def _favorite_list(self) -> FavoriteList | None:
@@ -225,6 +265,18 @@ class VatsimRadarFavoriteSensor(VatsimRadarSensor):
         if favorite is None:
             return None
         return "online" if favorite.online else "offline"
+
+    @property
+    def icon(self) -> str:
+        """Show an aircraft or tower for online favorites."""
+        favorite = self._favorite
+        if favorite is None or not favorite.online or favorite.activity is None:
+            return "mdi:account-off"
+        if favorite.activity.kind == "pilot":
+            return "mdi:airplane"
+        if favorite.activity.kind == "controller":
+            return "mdi:radio-tower"
+        return "mdi:account-check"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
