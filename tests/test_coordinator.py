@@ -1,0 +1,166 @@
+"""Tests for coordinator refreshes and favorite/live-feed cross-references."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.update_coordinator import UpdateFailed
+
+from custom_components.vatsim_radar.api import (
+    Activity,
+    Favorite,
+    FavoriteList,
+    VatsimRadarAuthenticationError,
+    VatsimRadarRateLimitError,
+)
+from custom_components.vatsim_radar.const import DOMAIN
+from custom_components.vatsim_radar.coordinator import (
+    VatsimRadarCoordinator,
+    build_snapshot,
+)
+
+
+def _favorite_list() -> tuple[FavoriteList, ...]:
+    """Return one list with online pilot/controller and offline favorite."""
+    return (
+        FavoriteList(
+            list_id="watch",
+            name="Watch",
+            color="red",
+            list_type="private",
+            show_in_menu=True,
+            users=(
+                Favorite("1001", "Pilot", "pilot note", 1),
+                Favorite("2002", "Controller", None, 2),
+                Favorite("3003", "Offline", "offline note", 3),
+            ),
+        ),
+    )
+
+
+def test_offline_favorite_is_retained_and_counted() -> None:
+    """A CID absent from live data is offline, not absent from favorites."""
+    snapshot = build_snapshot(_favorite_list(), {})
+
+    assert snapshot.total_favorites == 3
+    assert snapshot.online_favorites == 0
+    assert snapshot.offline_favorites == 3
+    assert snapshot.favorites["3003"].online is False
+    assert snapshot.favorites["3003"].memberships[0][1].comment == "offline note"
+
+
+def test_online_pilots_and_controllers_are_counted_separately() -> None:
+    """Cross-reference activities and classify distinct online favorite CIDs."""
+    snapshot = build_snapshot(
+        _favorite_list(),
+        {
+            "1001": Activity(
+                cid="1001", name="Pilot", callsign="UAL123", kind="pilot"
+            ),
+            "2002": Activity(
+                cid="2002",
+                name="Controller",
+                callsign="KSEA_TWR",
+                kind="controller",
+                frequency="119.900",
+            ),
+        },
+    )
+
+    assert snapshot.total_favorites == 3
+    assert snapshot.online_favorites == 2
+    assert snapshot.offline_favorites == 1
+    assert snapshot.online_pilots == 1
+    assert snapshot.online_controllers == 1
+    assert snapshot.favorites["2002"].activity is not None
+    assert snapshot.favorites["2002"].activity.frequency == "119.900"
+
+
+def test_favorite_in_multiple_lists_has_one_status_and_all_comments() -> None:
+    """Keep per-list comments while counting a repeated CID only once."""
+    first_list = _favorite_list()[0]
+    second_list = FavoriteList(
+        list_id="second",
+        name="Second",
+        color=None,
+        list_type=None,
+        show_in_menu=None,
+        users=(Favorite("1001", "Pilot", "second note", 4),),
+    )
+
+    snapshot = build_snapshot((first_list, second_list), {})
+
+    assert snapshot.total_favorites == 3
+    assert len(snapshot.favorites["1001"].memberships) == 2
+    assert [item.comment for _, item in snapshot.favorites["1001"].memberships] == [
+        "pilot note",
+        "second note",
+    ]
+
+
+class MockApi:
+    """Provide deterministic results to a coordinator refresh."""
+
+    def __init__(self, failure: Exception | None = None) -> None:
+        self.failure = failure
+        self.list_calls = 0
+        self.activity_calls = 0
+
+    async def async_get_favorite_lists(self) -> tuple[FavoriteList, ...]:
+        self.list_calls += 1
+        if self.failure:
+            raise self.failure
+        return _favorite_list()
+
+    async def async_get_live_activity(self) -> dict[str, Activity]:
+        self.activity_calls += 1
+        return {
+            "1001": Activity(
+                cid="1001", name="Pilot", callsign="UAL123", kind="pilot"
+            )
+        }
+
+
+def _coordinator(hass: Any, api: MockApi) -> VatsimRadarCoordinator:
+    """Build a coordinator for an isolated update test."""
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "test-entry"
+    entry.domain = DOMAIN
+    return VatsimRadarCoordinator(hass, entry, api, timedelta(seconds=60))
+
+
+@pytest.mark.asyncio
+async def test_coordinator_update_fetches_both_sources(hass: Any) -> None:
+    """One refresh retrieves lists and live data and returns a combined snapshot."""
+    api = MockApi()
+    coordinator = _coordinator(hass, api)
+
+    snapshot = await coordinator._async_update_data()
+
+    assert api.list_calls == 1
+    assert api.activity_calls == 1
+    assert snapshot.total_favorites == 3
+    assert snapshot.online_favorites == 1
+
+
+@pytest.mark.asyncio
+async def test_coordinator_auth_failure_requests_reauthentication(hass: Any) -> None:
+    """Rejected credentials become Home Assistant's reauthentication signal."""
+    coordinator = _coordinator(hass, MockApi(VatsimRadarAuthenticationError()))
+
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_coordinator_rate_limit_is_recoverable(hass: Any) -> None:
+    """Rate limiting is a recoverable update error, not an auth failure."""
+    coordinator = _coordinator(hass, MockApi(VatsimRadarRateLimitError()))
+
+    with pytest.raises(UpdateFailed, match="rate limited"):
+        await coordinator._async_update_data()

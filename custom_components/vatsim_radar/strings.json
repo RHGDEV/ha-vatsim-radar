@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to VATSIM Radar",
+        "description": "Enter the access token from your VATSIM Radar account.",
+        "data": {
+          "access_token": "VATSIM Radar access token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update VATSIM Radar token",
+        "description": "The stored token was rejected. Enter a replacement access token.",
+        "data": {
+          "access_token": "VATSIM Radar access token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The access token was rejected.",
+      "cannot_connect": "Unable to connect to VATSIM Radar.",
+      "rate_limited": "The service is temporarily rate limiting requests. Try again later."
+    },
+    "abort": {
+      "already_configured": "VATSIM Radar is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling interval",
+        "description": "Choose how often VATSIM Radar and the public VATSIM feed are queried.",
+        "data": {
+          "scan_interval": "Update interval in seconds (30–3600)"
+        }
+      }
+    }
+  }
+}
