@@ -29,12 +29,19 @@
   "options": {
     "step": {
       "init": {
-        "title": "Polling interval",
-        "description": "Choose how often VATSIM Radar and the public VATSIM feed are queried.",
+        "title": "Integration settings",
+        "description": "Choose the polling interval. To replace the access token, paste only the value of the access-token cookie; leave it blank to keep the current token.",
         "data": {
+          "access_token": "New VATSIM Radar access token (optional)",
           "scan_interval": "Update interval in seconds (30–3600)"
         }
       }
+    },
+    "error": {
+      "invalid_token": "Enter a non-empty access-token cookie value without invalid cookie characters or unmatched quotation marks.",
+      "invalid_auth": "The access token was rejected.",
+      "cannot_connect": "Unable to connect to VATSIM Radar.",
+      "rate_limited": "The service is temporarily rate limiting requests. Try again later."
     }
   }
 }

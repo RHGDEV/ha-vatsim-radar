@@ -115,10 +115,7 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _async_validate_token(self, access_token: str) -> str:
         """Normalize and validate credentials without exposing them."""
-        access_token = normalize_access_token(access_token)
-        api = VatsimRadarApiClient(async_get_clientsession(self.hass), access_token)
-        await api.async_get_favorite_lists()
-        return access_token
+        return await _async_validate_access_token(self.hass, access_token)
 
     @staticmethod
     @callback
@@ -130,26 +127,75 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class VatsimRadarOptionsFlow(config_entries.OptionsFlowWithReload):
-    """Configure polling frequency."""
+    """Configure polling frequency and replace the saved token."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Save the update interval."""
+        """Validate an optional replacement token and save settings."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            access_token = user_input.get(CONF_ACCESS_TOKEN)
+            options = {CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL]}
+            if access_token:
+                try:
+                    access_token = await _async_validate_access_token(
+                        self.hass, access_token
+                    )
+                except VatsimRadarInvalidTokenError:
+                    errors["base"] = "invalid_token"
+                except VatsimRadarAuthenticationError:
+                    errors["base"] = "invalid_auth"
+                except VatsimRadarRateLimitError:
+                    errors["base"] = "rate_limited"
+                except (VatsimRadarApiError, aiohttp.ClientError, TimeoutError):
+                    errors["base"] = "cannot_connect"
+                else:
+                    self.hass.config_entries.async_update_entry(
+                        self.config_entry,
+                        data={
+                            **self.config_entry.data,
+                            CONF_ACCESS_TOKEN: access_token,
+                        },
+                    )
+                    if options == self.config_entry.options:
+                        self.hass.config_entries.async_schedule_reload(
+                            self.config_entry.entry_id
+                        )
+
+            if not errors:
+                return self.async_create_entry(
+                    title="",
+                    data=options,
+                )
 
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
+                    vol.Optional(CONF_ACCESS_TOKEN): selector.TextSelector(
+                        selector.TextSelectorConfig(
+                            type=selector.TextSelectorType.PASSWORD
+                        )
+                    ),
                     vol.Required(
                         CONF_SCAN_INTERVAL,
-                        default=DEFAULT_SCAN_INTERVAL,
+                        default=self.config_entry.options.get(
+                            CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+                        ),
                     ): vol.All(
                         vol.Coerce(int),
                         vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL),
                     )
                 }
             ),
+            errors=errors,
         )
+
+
+async def _async_validate_access_token(hass: HomeAssistant, access_token: str) -> str:
+    """Normalize and validate a token without exposing it."""
+    access_token = normalize_access_token(access_token)
+    api = VatsimRadarApiClient(async_get_clientsession(hass), access_token)
+    await api.async_get_favorite_lists()
+    return access_token

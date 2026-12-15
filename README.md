@@ -36,7 +36,9 @@ are built into the integration.
 3. Install **VATSIM Radar** and restart Home Assistant.
 4. Open **Settings → Devices & services → Add integration**, search for
    **VATSIM Radar**, and paste only the value of your `access-token` cookie.
-5. To change polling, open the integration's **Configure** options.
+5. In **Configure**, set the polling interval. To replace your token, paste
+   only the new `access-token` cookie value; leave that field blank to keep the
+   currently saved token. A replacement is validated before it is saved.
 
 ## Getting a token
 

@@ -6,14 +6,18 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import aiohttp
 import pytest
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import ConfigEntry, SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.vatsim_radar.api import (
     VatsimRadarAuthenticationError,
     VatsimRadarRateLimitError,
 )
-from custom_components.vatsim_radar.const import CONF_ACCESS_TOKEN, DOMAIN
+from custom_components.vatsim_radar.const import (
+    CONF_ACCESS_TOKEN,
+    CONF_SCAN_INTERVAL,
+    DOMAIN,
+)
 
 
 @pytest.mark.asyncio
@@ -134,3 +138,119 @@ async def test_rate_limit_and_connectivity_errors_are_distinct(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"]["base"] == expected_error
+
+
+@pytest.mark.asyncio
+async def test_options_flow_replaces_token_and_updates_interval(
+    hass, enable_custom_integrations
+) -> None:
+    """Validate a replacement token and persist it with the polling interval."""
+    entry = await _create_config_entry(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_SCAN_INTERVAL: 120}
+    )
+    with (
+        patch(
+            "custom_components.vatsim_radar.config_flow.async_get_clientsession",
+            return_value=object(),
+        ),
+        patch(
+            "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
+        ) as api_client,
+        patch.object(hass.config_entries, "async_schedule_reload") as schedule_reload,
+    ):
+        api_client.return_value.async_get_favorite_lists = AsyncMock(return_value=())
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_ACCESS_TOKEN: "  replacement-token  ",
+                CONF_SCAN_INTERVAL: 120,
+            },
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ACCESS_TOKEN] == "replacement-token"
+    assert entry.options[CONF_SCAN_INTERVAL] == 120
+    api_client.assert_called_once_with(ANY, "replacement-token")
+    api_client.return_value.async_get_favorite_lists.assert_awaited_once()
+    schedule_reload.assert_called_once_with(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_options_flow_keeps_token_when_replacement_is_blank(
+    hass, enable_custom_integrations
+) -> None:
+    """Allow changing polling without resubmitting the saved token."""
+    entry = await _create_config_entry(hass)
+    with patch(
+        "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
+    ) as api_client:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={CONF_ACCESS_TOKEN: "", CONF_SCAN_INTERVAL: 180},
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ACCESS_TOKEN] == "valid-token"
+    assert entry.options[CONF_SCAN_INTERVAL] == 180
+    api_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_options_flow_does_not_save_rejected_token(
+    hass, enable_custom_integrations
+) -> None:
+    """Keep the saved token and show an auth error for rejected replacements."""
+    entry = await _create_config_entry(hass)
+    with (
+        patch(
+            "custom_components.vatsim_radar.config_flow.async_get_clientsession",
+            return_value=object(),
+        ),
+        patch(
+            "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
+        ) as api_client,
+    ):
+        api_client.return_value.async_get_favorite_lists = AsyncMock(
+            side_effect=VatsimRadarAuthenticationError(
+                "VATSIM Radar rejected the access token"
+            )
+        )
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_ACCESS_TOKEN: "rejected-token",
+                CONF_SCAN_INTERVAL: 90,
+            },
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"]["base"] == "invalid_auth"
+    assert entry.data[CONF_ACCESS_TOKEN] == "valid-token"
+    assert entry.options == {}
+
+
+async def _create_config_entry(hass) -> ConfigEntry:
+    """Create an entry with a mocked, valid access token for options-flow tests."""
+    with (
+        patch(
+            "custom_components.vatsim_radar.config_flow.async_get_clientsession",
+            return_value=object(),
+        ),
+        patch(
+            "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
+        ) as api_client,
+    ):
+        api_client.return_value.async_get_favorite_lists = AsyncMock(return_value=())
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={CONF_ACCESS_TOKEN: "valid-token"},
+        )
+
+    return result["result"]
