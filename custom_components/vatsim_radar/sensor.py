@@ -155,7 +155,9 @@ class VatsimRadarListSensor(VatsimRadarSensor):
     def name(self) -> str:
         """Use the current list name so remote renames update the entity label."""
         favorite_list = self._favorite_list
-        return f"Favorites in {favorite_list.name}" if favorite_list else "Favorite list"
+        return (
+            f"Favorites in {favorite_list.name}" if favorite_list else "Favorite list"
+        )
 
     @property
     def available(self) -> bool:

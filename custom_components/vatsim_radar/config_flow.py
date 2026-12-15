@@ -9,8 +9,8 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
     VatsimRadarApiClient,
@@ -39,9 +39,7 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return vol.Schema(
             {
                 vol.Required(CONF_ACCESS_TOKEN): selector.TextSelector(
-                    selector.TextSelectorConfig(
-                        type=selector.TextSelectorType.PASSWORD
-                    )
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 )
             }
         )
@@ -74,9 +72,7 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(
-        self, entry_data: dict[str, Any]
-    ) -> ConfigFlowResult:
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         """Ask the user to replace an expired or rejected token."""
         return await self.async_step_reauth_confirm()
 
@@ -121,7 +117,7 @@ class VatsimRadarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return VatsimRadarOptionsFlow()
 
 
-class VatsimRadarOptionsFlow(config_entries.OptionsFlow):
+class VatsimRadarOptionsFlow(config_entries.OptionsFlowWithReload):
     """Configure polling frequency."""
 
     async def async_step_init(

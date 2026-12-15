@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
-import logging
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -92,7 +92,7 @@ class RadarSnapshot:
 def build_snapshot(
     lists: tuple[FavoriteList, ...], activity: dict[str, Activity]
 ) -> RadarSnapshot:
-    """Cross-reference every favorite with the live feed without dropping offline users."""
+    """Cross-reference favorites with the live feed without dropping offline users."""
     memberships: dict[str, list[tuple[str, Favorite]]] = {}
     for favorite_list in lists:
         for favorite in favorite_list.users:

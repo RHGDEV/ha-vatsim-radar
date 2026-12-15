@@ -59,9 +59,7 @@ def test_online_pilots_and_controllers_are_counted_separately() -> None:
     snapshot = build_snapshot(
         _favorite_list(),
         {
-            "1001": Activity(
-                cid="1001", name="Pilot", callsign="UAL123", kind="pilot"
-            ),
+            "1001": Activity(cid="1001", name="Pilot", callsign="UAL123", kind="pilot"),
             "2002": Activity(
                 cid="2002",
                 name="Controller",
@@ -120,9 +118,7 @@ class MockApi:
     async def async_get_live_activity(self) -> dict[str, Activity]:
         self.activity_calls += 1
         return {
-            "1001": Activity(
-                cid="1001", name="Pilot", callsign="UAL123", kind="pilot"
-            )
+            "1001": Activity(cid="1001", name="Pilot", callsign="UAL123", kind="pilot")
         }
 
 

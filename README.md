@@ -23,7 +23,7 @@ are built into the integration.
 
 ## Requirements
 
-- Home Assistant 2025.1.0 or newer.
+- Home Assistant 2026.6.0 or newer.
 - A VATSIM Radar account and an access token copied from its authenticated
   browser session.
 - Internet access to `vatsim-radar.com` and `data.vatsim.net`.
@@ -31,15 +31,12 @@ are built into the integration.
 ## Install with HACS
 
 1. In Home Assistant, open **HACS → Integrations → ⋮ → Custom repositories**.
-2. Add `https://github.com/<your-github-username>/ha-vatsim-radar` and choose
+2. Add `https://github.com/RHGDEV/ha-vatsim-radar` and choose
    **Integration** as the category.
 3. Install **VATSIM Radar** and restart Home Assistant.
 4. Open **Settings → Devices & services → Add integration**, search for
    **VATSIM Radar**, and enter your access token.
 5. To change polling, open the integration's **Configure** options.
-
-Replace `<your-github-username>` with the account that hosts this repository.
-The repository URL will be finalized when the project is published.
 
 ## Getting a token
 

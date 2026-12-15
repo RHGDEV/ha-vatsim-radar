@@ -90,9 +90,7 @@ class VatsimRadarApiClient:
     async def _async_get_json(self, url: str, *, authenticated: bool) -> Any:
         """Fetch and decode JSON without exposing request credentials."""
         headers = (
-            {"Authorization": f"Bearer {self._access_token}"}
-            if authenticated
-            else None
+            {"Authorization": f"Bearer {self._access_token}"} if authenticated else None
         )
         async with self._session.get(
             url,
@@ -109,8 +107,7 @@ class VatsimRadarApiClient:
                 )
             if response.status >= 400:
                 raise VatsimRadarApiError(
-                    f"VATSIM Radar or VATSIM data feed returned HTTP "
-                    f"{response.status}"
+                    f"VATSIM Radar or VATSIM data feed returned HTTP {response.status}"
                 )
             try:
                 return await response.json(content_type=None)
@@ -128,7 +125,9 @@ def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
     favorite_lists: list[FavoriteList] = []
     for raw_list in payload:
         if not isinstance(raw_list, dict):
-            raise VatsimRadarApiError("Favorite-list response contained an invalid list")
+            raise VatsimRadarApiError(
+                "Favorite-list response contained an invalid list"
+            )
         list_id = _required_text(raw_list, "id", "favorite list")
         name = _required_text(raw_list, "name", "favorite list")
         raw_users = raw_list.get("users", [])
@@ -163,9 +162,7 @@ def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
                 name=name,
                 color=None if color is None else str(color),
                 list_type=None if list_type is None else str(list_type),
-                show_in_menu=(
-                    show_in_menu if isinstance(show_in_menu, bool) else None
-                ),
+                show_in_menu=(show_in_menu if isinstance(show_in_menu, bool) else None),
                 users=tuple(users),
             )
         )
