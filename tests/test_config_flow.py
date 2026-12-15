@@ -6,7 +6,7 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import aiohttp
 import pytest
-from homeassistant.config_entries import ConfigEntry, SOURCE_USER
+from homeassistant.config_entries import SOURCE_USER, ConfigEntry
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.vatsim_radar.api import (
