@@ -186,7 +186,7 @@ class VatsimRadarOptionsFlow(config_entries.OptionsFlowWithReload):
                     ): vol.All(
                         vol.Coerce(int),
                         vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL),
-                    )
+                    ),
                 }
             ),
             errors=errors,

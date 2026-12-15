@@ -18,9 +18,7 @@ from .api import FavoriteList
 from .const import DOMAIN
 from .coordinator import FavoriteStatus, RadarSnapshot, VatsimRadarCoordinator
 
-_COUNT_SENSORS: tuple[
-    tuple[str, str, Callable[[RadarSnapshot], int], str], ...
-] = (
+_COUNT_SENSORS: tuple[tuple[str, str, Callable[[RadarSnapshot], int], str], ...] = (
     (
         "total_favorites",
         "Total favorites",

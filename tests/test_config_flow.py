@@ -146,9 +146,7 @@ async def test_options_flow_replaces_token_and_updates_interval(
 ) -> None:
     """Validate a replacement token and persist it with the polling interval."""
     entry = await _create_config_entry(hass)
-    hass.config_entries.async_update_entry(
-        entry, options={CONF_SCAN_INTERVAL: 120}
-    )
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 120})
     with (
         patch(
             "custom_components.vatsim_radar.config_flow.async_get_clientsession",
