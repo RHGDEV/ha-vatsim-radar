@@ -29,6 +29,8 @@ from custom_components.vatsim_radar.sensor import (
     VatsimRadarFavoriteSensor,
     VatsimRadarListSensor,
     _build_device_info,
+)
+from custom_components.vatsim_radar.sensor import (
     async_setup_entry as async_setup_sensor_entry,
 )
 
