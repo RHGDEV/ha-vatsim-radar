@@ -52,12 +52,7 @@ def _build_device_info(
     hass: HomeAssistant, entry: ConfigEntry, lists: tuple[FavoriteList, ...]
 ) -> DeviceInfo:
     """Build shared device metadata from the account and installed integration."""
-    user_ids = {
-        str(favorite_list.user_id)
-        for favorite_list in lists
-        if favorite_list.user_id is not None and str(favorite_list.user_id)
-    }
-    device_name = user_ids.pop() if len(user_ids) == 1 else "VATSIM Radar"
+    device_name = _account_device_name(lists)
     version = async_get_loaded_integration(hass, DOMAIN).version
     assert version is not None
     return DeviceInfo(
@@ -65,6 +60,16 @@ def _build_device_info(
         name=device_name,
         manufacturer=version,
     )
+
+
+def _account_device_name(lists: tuple[FavoriteList, ...]) -> str:
+    """Return the unambiguous account name, falling back to the integration name."""
+    user_ids = {
+        str(favorite_list.user_id)
+        for favorite_list in lists
+        if favorite_list.user_id is not None and str(favorite_list.user_id)
+    }
+    return user_ids.pop() if len(user_ids) == 1 else "VATSIM Radar"
 
 
 def _list_device_identifier(entry: ConfigEntry, list_id: str) -> tuple[str, str]:
@@ -85,24 +90,83 @@ def _build_list_device_info(
     )
 
 
-def _remove_orphaned_list_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Remove empty, unnamed list devices left behind by earlier setup attempts."""
+def _all_registered_devices(device_registry: Any) -> list[Any]:
+    """Return all main devices across supported Home Assistant versions."""
+    if hasattr(device_registry, "async_get_devices"):
+        return device_registry.async_get_devices()
+    return list(device_registry.devices.values())
+
+
+def _reconcile_device_registry(
+    hass: HomeAssistant, entry: ConfigEntry, lists: tuple[FavoriteList, ...]
+) -> None:
+    """Create the account/list devices and migrate entities onto their list device."""
     device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
-    if hasattr(device_registry, "async_get_devices"):
-        devices = device_registry.async_get_devices()
-    else:
-        devices = device_registry.devices.values()
-    for device in devices:
-        if (
-            device.name
-            or device.name_by_user
-            or not any(
-                domain == DOMAIN and identifier != entry.entry_id
-                for domain, identifier in device.identifiers
-            )
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    assert version is not None
+
+    account_device = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, entry.entry_id)},
+        name=_account_device_name(lists),
+        manufacturer=version,
+    )
+    keep_device_ids = {account_device.id}
+    device_by_list: dict[str, str] = {}
+    for favorite_list in lists:
+        list_device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={_list_device_identifier(entry, favorite_list.list_id)},
+            name=favorite_list.name,
+            manufacturer=version,
+        )
+        keep_device_ids.add(list_device.id)
+        device_by_list[favorite_list.list_id] = list_device.id
+
+    desired_entity_devices = {
+        f"{entry.entry_id}_{key}": account_device.id for key, _, _, _ in _COUNT_SENSORS
+    }
+    for favorite_list in lists:
+        device_id = device_by_list[favorite_list.list_id]
+        desired_entity_devices[f"{entry.entry_id}_list_{favorite_list.list_id}"] = (
+            device_id
+        )
+        for favorite in favorite_list.users:
+            desired_entity_devices[
+                f"{entry.entry_id}_list_{favorite_list.list_id}_favorite_{favorite.cid}"
+            ] = device_id
+
+    for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
+        if entity.platform != DOMAIN:
+            continue
+        if (device_id := desired_entity_devices.get(entity.unique_id)) is None:
+            entity_registry.async_remove(entity.entity_id)
+        elif entity.device_id != device_id:
+            entity_registry.async_update_entity(entity.entity_id, device_id=device_id)
+
+    for device in _all_registered_devices(device_registry):
+        if device.id in keep_device_ids or device.name_by_user:
+            continue
+        # Devices made by older releases may have no entities left, or may not
+        # have the current identifier shape. Include devices still linked to
+        # this config entry as well as legacy VATSIM Radar identifiers.
+        linked_to_entry = device.config_entry_id == entry.entry_id
+        has_integration_identifier = any(
+            domain == DOMAIN for domain, _ in device.identifiers
+        )
+        if not linked_to_entry and not has_integration_identifier:
+            continue
+        entities = er.async_entries_for_device(
+            entity_registry, device.id, include_disabled_entities=True
+        )
+        if any(
+            entity.platform != DOMAIN or entity.config_entry_id != entry.entry_id
+            for entity in entities
         ):
             continue
+        for entity in entities:
+            entity_registry.async_remove(entity.entity_id)
         if not er.async_entries_for_device(
             entity_registry, device.id, include_disabled_entities=True
         ):
@@ -114,18 +178,15 @@ def _update_list_device_names(
 ) -> None:
     """Refresh registered list device names unless a user renamed the device."""
     device_registry = dr.async_get(hass)
-    devices = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    assert version is not None
     for favorite_list in lists:
-        identifier = _list_device_identifier(entry, favorite_list.list_id)
-        device = next(
-            (device for device in devices if identifier in device.identifiers), None
+        device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={_list_device_identifier(entry, favorite_list.list_id)},
+            name=favorite_list.name,
+            manufacturer=version,
         )
-        if (
-            device is not None
-            and device.name_by_user is None
-            and device.name != favorite_list.name
-        ):
-            device_registry.async_update_device(device.id, name=favorite_list.name)
 
 
 async def async_setup_entry(
@@ -136,8 +197,7 @@ async def async_setup_entry(
     """Set up overview sensors and dynamically track lists and favorites."""
     coordinator: VatsimRadarCoordinator = entry.runtime_data
     device_info = _build_device_info(hass, entry, coordinator.data.lists)
-    _remove_orphaned_list_devices(hass, entry)
-    _update_list_device_names(hass, entry, coordinator.data.lists)
+    _reconcile_device_registry(hass, entry, coordinator.data.lists)
     entities: dict[str, SensorEntity] = {}
 
     def add_entity(key: str, entity: SensorEntity) -> SensorEntity | None:

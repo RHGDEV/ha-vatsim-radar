@@ -31,7 +31,7 @@ from custom_components.vatsim_radar.sensor import (
     VatsimRadarListSensor,
     _build_device_info,
     _list_device_identifier,
-    _remove_orphaned_list_devices,
+    _reconcile_device_registry,
 )
 from custom_components.vatsim_radar.sensor import (
     async_setup_entry as async_setup_sensor_entry,
@@ -174,6 +174,7 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
             "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
             return_value=Mock(version="0.1.0"),
         ),
+        patch("custom_components.vatsim_radar.sensor._reconcile_device_registry"),
         patch.object(coordinator, "async_add_listener", return_value=lambda: None),
     ):
         await async_setup_sensor_entry(hass, entry, add_entities)
@@ -247,71 +248,128 @@ def test_device_info_uses_account_identifier_and_installed_version(
     assert device_info["identifiers"] == {(DOMAIN, "device-entry")}
 
 
-def test_empty_list_devices_are_removed_without_touching_user_devices(
-    hass: Any,
-) -> None:
-    """Clean up empty list devices but preserve devices with entities or user names."""
+def test_device_registry_reconciles_to_one_device_per_list(hass: Any) -> None:
+    """Move list entities onto named list devices and remove stale device records."""
     entry = Mock(spec=ConfigEntry)
-    entry.entry_id = "cleanup-entry"
-    devices = (
-        SimpleNamespace(
-            id="orphan",
-            name=None,
-            name_by_user=None,
-            identifiers={_list_device_identifier(entry, "16413")},
-        ),
-        SimpleNamespace(
-            id="legacy-orphan",
-            name=None,
-            name_by_user=None,
-            identifiers={(DOMAIN, "16413")},
-        ),
-        SimpleNamespace(
-            id="blank-name-orphan",
-            name="",
-            name_by_user=None,
-            identifiers={_list_device_identifier(entry, "blank")},
-        ),
-        SimpleNamespace(
-            id="account-device",
-            name=None,
-            name_by_user=None,
-            identifiers={(DOMAIN, entry.entry_id)},
-        ),
-        SimpleNamespace(
-            id="has-entity",
-            name=None,
-            name_by_user=None,
-            identifiers={_list_device_identifier(entry, "19311")},
-        ),
-        SimpleNamespace(
-            id="user-named",
-            name=None,
-            name_by_user="My list",
-            identifiers={_list_device_identifier(entry, "other")},
-        ),
-        SimpleNamespace(
-            id="named-orphan",
+    entry.entry_id = "reconcile-entry"
+    lists = (
+        FavoriteList(
+            list_id="16413",
             name="Friends",
-            name_by_user=None,
-            identifiers={_list_device_identifier(entry, "named")},
+            user_id=37377,
+            color=None,
+            list_type=None,
+            show_in_menu=True,
+            users=(Favorite("1001", "Pilot", None),),
+        ),
+        FavoriteList(
+            list_id="19311",
+            name="Randoms",
+            user_id=37377,
+            color=None,
+            list_type=None,
+            show_in_menu=True,
+            users=(Favorite("1001", "Pilot", "shared"),),
         ),
     )
-    device_registry = SimpleNamespace(
-        async_get_devices=Mock(return_value=devices), async_remove_device=Mock()
-    )
-    entity_registry = Mock()
+    devices = [
+        SimpleNamespace(
+            id="stale-device",
+            config_entry_id="old-entry",
+            identifiers={(DOMAIN, "old-entry_list_1")},
+            name="Unnamed device",
+            name_by_user=None,
+        ),
+        # Earlier releases left blank devices linked to this config entry but
+        # without an integration identifier or any entity references.
+        SimpleNamespace(
+            id="unidentified-orphan",
+            config_entry_id=entry.entry_id,
+            identifiers=set(),
+            name="Unnamed device",
+            name_by_user=None,
+        ),
+    ]
 
-    def get_entity_entries(
-        registry: Any, device_id: str, include_disabled_entities: bool
+    def get_or_create(
+        *,
+        config_entry_id: str,
+        identifiers: set[tuple[str, str]],
+        name: str,
+        manufacturer: str,
+    ) -> Any:
+        device = next(
+            (
+                item
+                for item in devices
+                if item.config_entry_id == config_entry_id
+                and item.identifiers.intersection(identifiers)
+            ),
+            None,
+        )
+        if device is None:
+            device = SimpleNamespace(
+                id=f"device-{len(devices)}",
+                config_entry_id=config_entry_id,
+                identifiers=identifiers,
+                name=name,
+                name_by_user=None,
+                manufacturer=manufacturer,
+            )
+            devices.append(device)
+        else:
+            device.name = name
+        return device
+
+    device_registry = SimpleNamespace(
+        async_get_or_create=Mock(side_effect=get_or_create),
+        async_get_devices=lambda: list(devices),
+        async_remove_device=lambda device_id: devices.remove(
+            next(device for device in devices if device.id == device_id)
+        ),
+    )
+    registry_entities = [
+        SimpleNamespace(
+            entity_id=f"sensor.entity_{index}",
+            unique_id=unique_id,
+            platform=DOMAIN,
+            config_entry_id=entry.entry_id,
+            device_id="stale-device",
+            disabled_by=None,
+        )
+        for index, unique_id in enumerate(
+            (
+                f"{entry.entry_id}_total_favorites",
+                f"{entry.entry_id}_list_16413",
+                f"{entry.entry_id}_list_16413_favorite_1001",
+                f"{entry.entry_id}_list_19311",
+                f"{entry.entry_id}_list_19311_favorite_1001",
+                f"{entry.entry_id}_favorite_1001",
+            )
+        )
+    ]
+    entity_registry = SimpleNamespace()
+
+    def entries_for_device(
+        registry: Any, device_id: str, include_disabled_entities: bool = False
     ) -> list[Any]:
         assert registry is entity_registry
-        assert include_disabled_entities
-        return (
-            []
-            if device_id in {"orphan", "legacy-orphan", "blank-name-orphan"}
-            else [Mock()]
-        )
+        return [
+            entity
+            for entity in registry_entities
+            if entity.device_id == device_id
+            and (include_disabled_entities or entity.disabled_by is None)
+        ]
+
+    def update_entity(entity_id: str, *, device_id: str) -> Any:
+        entity = next(item for item in registry_entities if item.entity_id == entity_id)
+        entity.device_id = device_id
+        return entity
+
+    def remove_entity(entity_id: str) -> Any:
+        registry_entities[:] = [
+            item for item in registry_entities if item.entity_id != entity_id
+        ]
 
     with (
         patch(
@@ -323,15 +381,42 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
             return_value=entity_registry,
         ),
         patch(
+            "custom_components.vatsim_radar.sensor.er.async_entries_for_config_entry",
+            return_value=registry_entities,
+        ),
+        patch(
             "custom_components.vatsim_radar.sensor.er.async_entries_for_device",
-            side_effect=get_entity_entries,
+            side_effect=entries_for_device,
+        ),
+        patch.object(
+            entity_registry,
+            "async_update_entity",
+            side_effect=update_entity,
+            create=True,
+        ),
+        patch.object(
+            entity_registry, "async_remove", side_effect=remove_entity, create=True
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
+            return_value=Mock(version="0.1.0"),
         ),
     ):
-        _remove_orphaned_list_devices(hass, entry)
+        _reconcile_device_registry(hass, entry, lists)
 
-    assert {
-        call.args[0] for call in device_registry.async_remove_device.call_args_list
-    } == {"orphan", "legacy-orphan", "blank-name-orphan"}
+    assert len(devices) == 3
+    assert {device.name for device in devices} == {"37377", "Friends", "Randoms"}
+    assert len(registry_entities) == 5
+    account_id = next(device.id for device in devices if device.name == "37377")
+    friends_id = next(device.id for device in devices if device.name == "Friends")
+    randoms_id = next(device.id for device in devices if device.name == "Randoms")
+    assert {entity.unique_id: entity.device_id for entity in registry_entities} == {
+        f"{entry.entry_id}_total_favorites": account_id,
+        f"{entry.entry_id}_list_16413": friends_id,
+        f"{entry.entry_id}_list_16413_favorite_1001": friends_id,
+        f"{entry.entry_id}_list_19311": randoms_id,
+        f"{entry.entry_id}_list_19311_favorite_1001": randoms_id,
+    }
 
 
 def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
@@ -444,6 +529,8 @@ async def test_removed_favorite_sensor_is_removed_from_home_assistant(
             "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
             return_value=Mock(version="0.1.0"),
         ),
+        patch("custom_components.vatsim_radar.sensor._reconcile_device_registry"),
+        patch("custom_components.vatsim_radar.sensor._update_list_device_names"),
         patch.object(
             coordinator,
             "async_add_listener",
@@ -523,6 +610,8 @@ async def test_removed_list_sensor_also_removes_its_device(hass: Any) -> None:
             "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
             return_value=Mock(version="0.1.0"),
         ),
+        patch("custom_components.vatsim_radar.sensor._reconcile_device_registry"),
+        patch("custom_components.vatsim_radar.sensor._update_list_device_names"),
         patch.object(
             coordinator,
             "async_add_listener",
