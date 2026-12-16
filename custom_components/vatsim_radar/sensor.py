@@ -89,7 +89,11 @@ def _remove_orphaned_list_devices(hass: HomeAssistant, entry: ConfigEntry) -> No
     """Remove empty, unnamed list devices left behind by earlier setup attempts."""
     device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
-    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
+    if hasattr(device_registry, "async_get_devices"):
+        devices = device_registry.async_get_devices()
+    else:
+        devices = device_registry.devices.values()
+    for device in devices:
         if (
             device.name is not None
             or device.name_by_user is not None

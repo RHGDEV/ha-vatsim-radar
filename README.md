@@ -33,7 +33,10 @@ are built into the integration.
 1. In Home Assistant, open **HACS → Integrations → ⋮ → Custom repositories**.
 2. Add `https://github.com/RHGDEV/ha-vatsim-radar` and choose
    **Integration** as the category.
-3. Install **VATSIM Radar** and restart Home Assistant.
+3. Install **VATSIM Radar** and restart Home Assistant. After a HACS update to
+   this integration's Python code, restart Home Assistant again so it loads the
+   new code. Reloading the integration entry only reruns the code already loaded
+   in memory.
 4. Open **Settings → Devices & services → Add integration**, search for
    **VATSIM Radar**, and paste only the value of your `access-token` cookie.
 5. In **Configure**, set the polling interval. To replace your token, paste
@@ -102,6 +105,9 @@ workflow runs these checks and HACS validation.
   array, as described by the currently known response shape.
 - Polling interval changes take effect after Home Assistant reloads the
   integration.
+- HACS updates that change this integration's Python files require a Home
+  Assistant restart; reloading the integration entry does not load changed
+  Python modules.
 
 ## License
 

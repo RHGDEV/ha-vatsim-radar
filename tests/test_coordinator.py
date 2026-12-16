@@ -280,7 +280,9 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
             identifiers={_list_device_identifier(entry, "named")},
         ),
     )
-    device_registry = Mock()
+    device_registry = SimpleNamespace(
+        async_get_devices=Mock(return_value=devices), async_remove_device=Mock()
+    )
     entity_registry = Mock()
 
     def get_entity_entries(
@@ -294,10 +296,6 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
         patch(
             "custom_components.vatsim_radar.sensor.dr.async_get",
             return_value=device_registry,
-        ),
-        patch(
-            "custom_components.vatsim_radar.sensor.dr.async_entries_for_config_entry",
-            return_value=devices,
         ),
         patch(
             "custom_components.vatsim_radar.sensor.er.async_get",
