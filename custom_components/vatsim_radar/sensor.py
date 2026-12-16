@@ -95,8 +95,8 @@ def _remove_orphaned_list_devices(hass: HomeAssistant, entry: ConfigEntry) -> No
         devices = device_registry.devices.values()
     for device in devices:
         if (
-            device.name is not None
-            or device.name_by_user is not None
+            device.name
+            or device.name_by_user
             or not any(
                 domain == DOMAIN and identifier != entry.entry_id
                 for domain, identifier in device.identifiers

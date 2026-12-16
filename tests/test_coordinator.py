@@ -159,7 +159,7 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
             color="yellow500",
             list_type="OTHER",
             show_in_menu=True,
-            users=(),
+            users=(Favorite("1001", "Pilot", "also in Randoms"),),
         ),
     )
     coordinator = _coordinator(hass, MockApi())
@@ -184,9 +184,9 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
         for entity in entities
         if isinstance(entity, VatsimRadarListSensor)
     }
-    favorite_sensor = next(
+    favorite_sensors = [
         entity for entity in entities if isinstance(entity, VatsimRadarFavoriteSensor)
-    )
+    ]
 
     assert list_sensors["16413"]._attr_device_info["name"] == "Friends"
     assert list_sensors["16413"]._attr_device_info["identifiers"] == {
@@ -197,8 +197,13 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
         _list_device_identifier(entry, "19311")
     }
     assert list_sensors["16413"].name == "Favorites"
-    assert favorite_sensor._attr_device_info["identifiers"] == {
-        _list_device_identifier(entry, "16413")
+    assert len(favorite_sensors) == 2
+    assert {
+        next(iter(entity._attr_device_info["identifiers"]))
+        for entity in favorite_sensors
+    } == {
+        _list_device_identifier(entry, "16413"),
+        _list_device_identifier(entry, "19311"),
     }
 
 
@@ -262,6 +267,18 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
             identifiers={(DOMAIN, "16413")},
         ),
         SimpleNamespace(
+            id="blank-name-orphan",
+            name="",
+            name_by_user=None,
+            identifiers={_list_device_identifier(entry, "blank")},
+        ),
+        SimpleNamespace(
+            id="account-device",
+            name=None,
+            name_by_user=None,
+            identifiers={(DOMAIN, entry.entry_id)},
+        ),
+        SimpleNamespace(
             id="has-entity",
             name=None,
             name_by_user=None,
@@ -290,7 +307,11 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
     ) -> list[Any]:
         assert registry is entity_registry
         assert include_disabled_entities
-        return [] if device_id in {"orphan", "legacy-orphan"} else [Mock()]
+        return (
+            []
+            if device_id in {"orphan", "legacy-orphan", "blank-name-orphan"}
+            else [Mock()]
+        )
 
     with (
         patch(
@@ -310,7 +331,7 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
 
     assert {
         call.args[0] for call in device_registry.async_remove_device.call_args_list
-    } == {"orphan", "legacy-orphan"}
+    } == {"orphan", "legacy-orphan", "blank-name-orphan"}
 
 
 def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
