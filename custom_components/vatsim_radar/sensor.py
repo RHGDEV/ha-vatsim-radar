@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -62,7 +63,25 @@ def _build_device_info(
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         name=device_name,
-        manufacturer=f"VATSIM Radar v{version}",
+        manufacturer=version,
+    )
+
+
+def _list_device_identifier(entry: ConfigEntry, list_id: str) -> tuple[str, str]:
+    """Return a stable device identifier for one favorite list."""
+    return DOMAIN, f"{entry.entry_id}_list_{list_id}"
+
+
+def _build_list_device_info(
+    hass: HomeAssistant, entry: ConfigEntry, favorite_list: FavoriteList
+) -> DeviceInfo:
+    """Build device metadata for an individual favorite list."""
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    assert version is not None
+    return DeviceInfo(
+        identifiers={_list_device_identifier(entry, favorite_list.list_id)},
+        name=favorite_list.name,
+        manufacturer=version,
     )
 
 
@@ -84,12 +103,18 @@ async def async_setup_entry(
 
     async def async_remove_entity(entity: SensorEntity) -> None:
         """Remove an obsolete dynamic entity and its registry entry."""
-        if entity.registry_entry is None:
+        registry_entry = entity.registry_entry
+        if registry_entry is None:
             return
-        entity_id = entity.registry_entry.entity_id
+        entity_id = registry_entry.entity_id
         if entity.hass is hass:
             await entity.async_remove(force_remove=True)
         er.async_get(hass).async_remove(entity_id)
+        if (
+            isinstance(entity, VatsimRadarListSensor)
+            and registry_entry.device_id is not None
+        ):
+            dr.async_get(hass).async_remove_device(registry_entry.device_id)
 
     initial_entities: list[SensorEntity] = []
     for key, name, value, icon in _COUNT_SENSORS:
@@ -101,6 +126,18 @@ async def async_setup_entry(
 
     def update_dynamic_entities() -> None:
         """Reconcile dynamic entities with the latest favorite lists."""
+        device_registry = dr.async_get(hass)
+        for favorite_list in coordinator.data.lists:
+            device = device_registry.async_get_device_by_identifier(
+                _list_device_identifier(entry, favorite_list.list_id), entry.entry_id
+            )
+            if (
+                device is not None
+                and device.name_by_user is None
+                and device.name != favorite_list.name
+            ):
+                device_registry.async_update_device(device.id, name=favorite_list.name)
+
         desired_keys = {
             f"list_{favorite_list.list_id}" for favorite_list in coordinator.data.lists
         } | {f"favorite_{cid}" for cid in coordinator.data.favorites}
@@ -114,7 +151,10 @@ async def async_setup_entry(
             entity = add_entity(
                 f"list_{favorite_list.list_id}",
                 VatsimRadarListSensor(
-                    coordinator, entry, favorite_list.list_id, device_info
+                    coordinator,
+                    entry,
+                    favorite_list.list_id,
+                    _build_list_device_info(hass, entry, favorite_list),
                 ),
             )
             if entity is not None:
@@ -135,7 +175,10 @@ async def async_setup_entry(
         entity = add_entity(
             f"list_{favorite_list.list_id}",
             VatsimRadarListSensor(
-                coordinator, entry, favorite_list.list_id, device_info
+                coordinator,
+                entry,
+                favorite_list.list_id,
+                _build_list_device_info(hass, entry, favorite_list),
             ),
         )
         if entity is not None:
@@ -227,11 +270,8 @@ class VatsimRadarListSensor(VatsimRadarSensor):
 
     @property
     def name(self) -> str:
-        """Use the current list name so remote renames update the entity label."""
-        favorite_list = self._favorite_list
-        return (
-            f"Favorites in {favorite_list.name}" if favorite_list else "Favorite list"
-        )
+        """Use the device name to distinguish this list's count sensor."""
+        return "Favorites"
 
     @property
     def available(self) -> bool:
