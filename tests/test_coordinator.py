@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -248,25 +249,31 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
     entry = Mock(spec=ConfigEntry)
     entry.entry_id = "cleanup-entry"
     devices = (
-        Mock(
+        SimpleNamespace(
             id="orphan",
             name=None,
             name_by_user=None,
             identifiers={_list_device_identifier(entry, "16413")},
         ),
-        Mock(
+        SimpleNamespace(
+            id="legacy-orphan",
+            name=None,
+            name_by_user=None,
+            identifiers={(DOMAIN, "16413")},
+        ),
+        SimpleNamespace(
             id="has-entity",
             name=None,
             name_by_user=None,
             identifiers={_list_device_identifier(entry, "19311")},
         ),
-        Mock(
+        SimpleNamespace(
             id="user-named",
             name=None,
             name_by_user="My list",
             identifiers={_list_device_identifier(entry, "other")},
         ),
-        Mock(
+        SimpleNamespace(
             id="named-orphan",
             name="Friends",
             name_by_user=None,
@@ -281,7 +288,7 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
     ) -> list[Any]:
         assert registry is entity_registry
         assert include_disabled_entities
-        return [] if device_id == "orphan" else [Mock()]
+        return [] if device_id in {"orphan", "legacy-orphan"} else [Mock()]
 
     with (
         patch(
@@ -303,7 +310,9 @@ def test_empty_list_devices_are_removed_without_touching_user_devices(
     ):
         _remove_orphaned_list_devices(hass, entry)
 
-    device_registry.async_remove_device.assert_called_once_with("orphan")
+    assert {
+        call.args[0] for call in device_registry.async_remove_device.call_args_list
+    } == {"orphan", "legacy-orphan"}
 
 
 def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
@@ -410,7 +419,7 @@ async def test_removed_favorite_sensor_is_removed_from_home_assistant(
         ),
         patch(
             "custom_components.vatsim_radar.sensor.dr.async_get",
-            return_value=Mock(async_get_device_by_identifier=Mock(return_value=None)),
+            return_value=Mock(),
         ),
         patch(
             "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
@@ -471,7 +480,7 @@ async def test_removed_list_sensor_also_removes_its_device(hass: Any) -> None:
     entry.runtime_data = coordinator
     add_entities = Mock()
     entity_registry = Mock()
-    device_registry = Mock(async_get_device_by_identifier=Mock(return_value=None))
+    device_registry = Mock()
     listeners: list[Callable[[], None]] = []
 
     with (

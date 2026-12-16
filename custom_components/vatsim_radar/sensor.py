@@ -89,13 +89,12 @@ def _remove_orphaned_list_devices(hass: HomeAssistant, entry: ConfigEntry) -> No
     """Remove empty, unnamed list devices left behind by earlier setup attempts."""
     device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
-    list_device_prefix = f"{entry.entry_id}_list_"
     for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
         if (
             device.name is not None
             or device.name_by_user is not None
             or not any(
-                domain == DOMAIN and identifier.startswith(list_device_prefix)
+                domain == DOMAIN and identifier != entry.entry_id
                 for domain, identifier in device.identifiers
             )
         ):
@@ -111,9 +110,11 @@ def _update_list_device_names(
 ) -> None:
     """Refresh registered list device names unless a user renamed the device."""
     device_registry = dr.async_get(hass)
+    devices = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
     for favorite_list in lists:
-        device = device_registry.async_get_device_by_identifier(
-            _list_device_identifier(entry, favorite_list.list_id), entry.entry_id
+        identifier = _list_device_identifier(entry, favorite_list.list_id)
+        device = next(
+            (device for device in devices if identifier in device.identifiers), None
         )
         if (
             device is not None
