@@ -10,14 +10,23 @@ permissions:
 jobs:
   validate-hassfest:
     runs-on: ubuntu-latest
-    name: With hassfest
+    name: Hassfest Validation
     steps:
-      - name: 📥 Checkout the repository
+      - name: Checkout the repository
         uses: actions/checkout@v6
-      - name: 🏃 Hassfest validation
+      - name: Hassfest validation
         uses: 'home-assistant/actions/hassfest@master'
+  validate-hacs:
+    runs-on: ubuntu-latest
+    name: HACS Validation
+    steps:
+      - name: HACS validation
+        uses: hacs/action@main
+        with:
+          category: integration
   validate:
     runs-on: ubuntu-latest
+    name: Tests Validation
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -33,7 +42,3 @@ jobs:
         run: ruff format --check .
       - name: Run tests
         run: pytest
-      - name: Validate HACS integration
-        uses: hacs/action@main
-        with:
-          category: integration
