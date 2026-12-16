@@ -289,6 +289,15 @@ def test_device_registry_reconciles_to_one_device_per_list(hass: Any) -> None:
             name="Unnamed device",
             name_by_user=None,
         ),
+        # Older Home Assistant releases expose device ownership as a set and
+        # may store the generic unnamed label as the user-facing name.
+        SimpleNamespace(
+            id="legacy-unidentified-orphan",
+            config_entries={entry.entry_id},
+            identifiers=set(),
+            name=None,
+            name_by_user="Unnamed device",
+        ),
     ]
 
     def get_or_create(
@@ -302,7 +311,7 @@ def test_device_registry_reconciles_to_one_device_per_list(hass: Any) -> None:
             (
                 item
                 for item in devices
-                if item.config_entry_id == config_entry_id
+                if getattr(item, "config_entry_id", None) == config_entry_id
                 and item.identifiers.intersection(identifiers)
             ),
             None,

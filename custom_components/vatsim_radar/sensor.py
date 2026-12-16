@@ -146,12 +146,17 @@ def _reconcile_device_registry(
             entity_registry.async_update_entity(entity.entity_id, device_id=device_id)
 
     for device in _all_registered_devices(device_registry):
-        if device.id in keep_device_ids or device.name_by_user:
+        if device.id in keep_device_ids:
+            continue
+        user_name = device.name_by_user
+        if user_name and user_name != "Unnamed device":
             continue
         # Devices made by older releases may have no entities left, or may not
         # have the current identifier shape. Include devices still linked to
         # this config entry as well as legacy VATSIM Radar identifiers.
-        linked_to_entry = device.config_entry_id == entry.entry_id
+        linked_to_entry = getattr(
+            device, "config_entry_id", None
+        ) == entry.entry_id or entry.entry_id in getattr(device, "config_entries", ())
         has_integration_identifier = any(
             domain == DOMAIN for domain, _ in device.identifiers
         )
