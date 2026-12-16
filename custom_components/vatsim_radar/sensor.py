@@ -85,6 +85,44 @@ def _build_list_device_info(
     )
 
 
+def _remove_orphaned_list_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove empty, unnamed list devices left behind by earlier setup attempts."""
+    device_registry = dr.async_get(hass)
+    entity_registry = er.async_get(hass)
+    list_device_prefix = f"{entry.entry_id}_list_"
+    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
+        if (
+            device.name is not None
+            or device.name_by_user is not None
+            or not any(
+                domain == DOMAIN and identifier.startswith(list_device_prefix)
+                for domain, identifier in device.identifiers
+            )
+        ):
+            continue
+        if not er.async_entries_for_device(
+            entity_registry, device.id, include_disabled_entities=True
+        ):
+            device_registry.async_remove_device(device.id)
+
+
+def _update_list_device_names(
+    hass: HomeAssistant, entry: ConfigEntry, lists: tuple[FavoriteList, ...]
+) -> None:
+    """Refresh registered list device names unless a user renamed the device."""
+    device_registry = dr.async_get(hass)
+    for favorite_list in lists:
+        device = device_registry.async_get_device_by_identifier(
+            _list_device_identifier(entry, favorite_list.list_id), entry.entry_id
+        )
+        if (
+            device is not None
+            and device.name_by_user is None
+            and device.name != favorite_list.name
+        ):
+            device_registry.async_update_device(device.id, name=favorite_list.name)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -93,6 +131,8 @@ async def async_setup_entry(
     """Set up overview sensors and dynamically track lists and favorites."""
     coordinator: VatsimRadarCoordinator = entry.runtime_data
     device_info = _build_device_info(hass, entry, coordinator.data.lists)
+    _remove_orphaned_list_devices(hass, entry)
+    _update_list_device_names(hass, entry, coordinator.data.lists)
     entities: dict[str, SensorEntity] = {}
 
     def add_entity(key: str, entity: SensorEntity) -> SensorEntity | None:
@@ -126,17 +166,7 @@ async def async_setup_entry(
 
     def update_dynamic_entities() -> None:
         """Reconcile dynamic entities with the latest favorite lists."""
-        device_registry = dr.async_get(hass)
-        for favorite_list in coordinator.data.lists:
-            device = device_registry.async_get_device_by_identifier(
-                _list_device_identifier(entry, favorite_list.list_id), entry.entry_id
-            )
-            if (
-                device is not None
-                and device.name_by_user is None
-                and device.name != favorite_list.name
-            ):
-                device_registry.async_update_device(device.id, name=favorite_list.name)
+        _update_list_device_names(hass, entry, coordinator.data.lists)
 
         desired_keys = {
             f"list_{favorite_list.list_id}" for favorite_list in coordinator.data.lists

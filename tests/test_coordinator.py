@@ -30,6 +30,7 @@ from custom_components.vatsim_radar.sensor import (
     VatsimRadarListSensor,
     _build_device_info,
     _list_device_identifier,
+    _remove_orphaned_list_devices,
 )
 from custom_components.vatsim_radar.sensor import (
     async_setup_entry as async_setup_sensor_entry,
@@ -167,9 +168,12 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
     entry.runtime_data = coordinator
     add_entities = Mock()
 
-    with patch(
-        "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
-        return_value=Mock(version="0.1.0"),
+    with (
+        patch(
+            "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
+            return_value=Mock(version="0.1.0"),
+        ),
+        patch.object(coordinator, "async_add_listener", return_value=lambda: None),
     ):
         await async_setup_sensor_entry(hass, entry, add_entities)
 
@@ -235,6 +239,71 @@ def test_device_info_uses_account_identifier_and_installed_version(
     assert device_info["name"] == expected_name
     assert device_info["manufacturer"] == "0.1.0"
     assert device_info["identifiers"] == {(DOMAIN, "device-entry")}
+
+
+def test_empty_list_devices_are_removed_without_touching_user_devices(
+    hass: Any,
+) -> None:
+    """Clean up empty list devices but preserve devices with entities or user names."""
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "cleanup-entry"
+    devices = (
+        Mock(
+            id="orphan",
+            name=None,
+            name_by_user=None,
+            identifiers={_list_device_identifier(entry, "16413")},
+        ),
+        Mock(
+            id="has-entity",
+            name=None,
+            name_by_user=None,
+            identifiers={_list_device_identifier(entry, "19311")},
+        ),
+        Mock(
+            id="user-named",
+            name=None,
+            name_by_user="My list",
+            identifiers={_list_device_identifier(entry, "other")},
+        ),
+        Mock(
+            id="named-orphan",
+            name="Friends",
+            name_by_user=None,
+            identifiers={_list_device_identifier(entry, "named")},
+        ),
+    )
+    device_registry = Mock()
+    entity_registry = Mock()
+
+    def get_entity_entries(
+        registry: Any, device_id: str, include_disabled_entities: bool
+    ) -> list[Any]:
+        assert registry is entity_registry
+        assert include_disabled_entities
+        return [] if device_id == "orphan" else [Mock()]
+
+    with (
+        patch(
+            "custom_components.vatsim_radar.sensor.dr.async_get",
+            return_value=device_registry,
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.dr.async_entries_for_config_entry",
+            return_value=devices,
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.er.async_get",
+            return_value=entity_registry,
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.er.async_entries_for_device",
+            side_effect=get_entity_entries,
+        ),
+    ):
+        _remove_orphaned_list_devices(hass, entry)
+
+    device_registry.async_remove_device.assert_called_once_with("orphan")
 
 
 def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
@@ -332,6 +401,14 @@ async def test_removed_favorite_sensor_is_removed_from_home_assistant(
             return_value=entity_registry,
         ),
         patch(
+            "custom_components.vatsim_radar.sensor.dr.async_entries_for_config_entry",
+            return_value=[],
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.er.async_entries_for_device",
+            return_value=[],
+        ),
+        patch(
             "custom_components.vatsim_radar.sensor.dr.async_get",
             return_value=Mock(async_get_device_by_identifier=Mock(return_value=None)),
         ),
@@ -403,6 +480,14 @@ async def test_removed_list_sensor_also_removes_its_device(hass: Any) -> None:
             return_value=entity_registry,
         ),
         patch(
+            "custom_components.vatsim_radar.sensor.dr.async_entries_for_config_entry",
+            return_value=[],
+        ),
+        patch(
+            "custom_components.vatsim_radar.sensor.er.async_entries_for_device",
+            return_value=[],
+        ),
+        patch(
             "custom_components.vatsim_radar.sensor.dr.async_get",
             return_value=device_registry,
         ),
@@ -464,6 +549,7 @@ def _coordinator(hass: Any, api: MockApi) -> VatsimRadarCoordinator:
     entry = Mock(spec=ConfigEntry)
     entry.entry_id = "test-entry"
     entry.domain = DOMAIN
+    entry.pref_disable_polling = False
     return VatsimRadarCoordinator(hass, entry, api, timedelta(seconds=60))
 
 
