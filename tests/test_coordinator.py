@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.vatsim_radar.api import (
     Activity,
+    AuthenticatedUser,
     Favorite,
     FavoriteList,
     VatsimRadarAuthenticationError,
@@ -209,31 +210,22 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    ("lists", "expected_name"),
+    ("authenticated_user", "expected_name"),
     [
-        (_favorite_list(), "1234"),
-        ((), "VATSIM Radar"),
         (
-            (
-                _favorite_list()[0],
-                FavoriteList(
-                    list_id="other",
-                    name="Other",
-                    user_id=5678,
-                    color=None,
-                    list_type=None,
-                    show_in_menu=None,
-                    users=(),
-                ),
-            ),
-            "VATSIM Radar",
+            AuthenticatedUser(cid="1350969", full_name="Tim Mak"),
+            "Tim Mak (CID 1350969)",
         ),
+        (AuthenticatedUser(cid="1350969", full_name=None), "1350969"),
+        (None, "VATSIM Radar"),
     ],
 )
 def test_device_info_uses_account_identifier_and_installed_version(
-    hass: Any, lists: tuple[FavoriteList, ...], expected_name: str
+    hass: Any,
+    authenticated_user: AuthenticatedUser | None,
+    expected_name: str,
 ) -> None:
-    """Use one unambiguous owner ID and the version from the loaded manifest."""
+    """Name the device from the authenticated VATSIM profile, not list owner ID."""
     entry = Mock(spec=ConfigEntry)
     entry.entry_id = "device-entry"
 
@@ -241,7 +233,7 @@ def test_device_info_uses_account_identifier_and_installed_version(
         "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
         return_value=Mock(version="0.1.0"),
     ):
-        device_info = _build_device_info(hass, entry, lists)
+        device_info = _build_device_info(hass, entry, authenticated_user)
 
     assert device_info["name"] == expected_name
     assert device_info["manufacturer"] == "VATSIM Radar"
@@ -414,12 +406,20 @@ def test_device_registry_reconciles_to_one_device_per_list(hass: Any) -> None:
             return_value=Mock(version="0.1.0"),
         ),
     ):
-        _reconcile_device_registry(hass, entry, lists)
+        _reconcile_device_registry(
+            hass, entry, lists, AuthenticatedUser(cid="1350969", full_name="Tim Mak")
+        )
 
     assert len(devices) == 3
-    assert {device.name for device in devices} == {"37377", "Friends", "Randoms"}
+    assert {device.name for device in devices} == {
+        "Tim Mak (CID 1350969)",
+        "Friends",
+        "Randoms",
+    }
     assert len(registry_entities) == 5
-    account_id = next(device.id for device in devices if device.name == "37377")
+    account_id = next(
+        device.id for device in devices if device.name == "Tim Mak (CID 1350969)"
+    )
     friends_id = next(device.id for device in devices if device.name == "Friends")
     randoms_id = next(device.id for device in devices if device.name == "Randoms")
     assert {entity.unique_id: entity.device_id for entity in registry_entities} == {
@@ -659,12 +659,17 @@ class MockApi:
         self.failure = failure
         self.list_calls = 0
         self.activity_calls = 0
+        self.user_calls = 0
 
     async def async_get_favorite_lists(self) -> tuple[FavoriteList, ...]:
         self.list_calls += 1
         if self.failure:
             raise self.failure
         return _favorite_list()
+
+    async def async_get_authenticated_user(self) -> AuthenticatedUser:
+        self.user_calls += 1
+        return AuthenticatedUser(cid="1234", full_name="VATSIM User")
 
     async def async_get_live_activity(self) -> dict[str, Activity]:
         self.activity_calls += 1
@@ -683,8 +688,10 @@ def _coordinator(hass: Any, api: MockApi) -> VatsimRadarCoordinator:
 
 
 @pytest.mark.asyncio
-async def test_coordinator_update_fetches_both_sources(hass: Any) -> None:
-    """One refresh retrieves lists and live data and returns a combined snapshot."""
+async def test_coordinator_update_fetches_sources_and_authenticated_user(
+    hass: Any,
+) -> None:
+    """One refresh retrieves lists, live data, and the authenticated profile."""
     api = MockApi()
     coordinator = _coordinator(hass, api)
 
@@ -692,8 +699,15 @@ async def test_coordinator_update_fetches_both_sources(hass: Any) -> None:
 
     assert api.list_calls == 1
     assert api.activity_calls == 1
+    assert api.user_calls == 1
+    assert snapshot.authenticated_user == AuthenticatedUser(
+        cid="1234", full_name="VATSIM User"
+    )
     assert snapshot.total_favorites == 3
     assert snapshot.online_favorites == 1
+
+    await coordinator._async_update_data()
+    assert api.user_calls == 1
 
 
 @pytest.mark.asyncio

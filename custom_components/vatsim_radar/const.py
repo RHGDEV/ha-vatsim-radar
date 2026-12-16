@@ -9,4 +9,5 @@ MAX_SCAN_INTERVAL = 3600
 REQUEST_TIMEOUT = 15
 
 RADAR_LISTS_URL = "https://vatsim-radar.com/api/user/lists"
+RADAR_USER_URL = "https://vatsim-radar.com/api/user"
 VATSIM_DATA_URL = "https://data.vatsim.net/v3/vatsim-data.json"

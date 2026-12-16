@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 import aiohttp
 
-from .const import RADAR_LISTS_URL, REQUEST_TIMEOUT, VATSIM_DATA_URL
+from .const import RADAR_LISTS_URL, RADAR_USER_URL, REQUEST_TIMEOUT, VATSIM_DATA_URL
 
 
 class VatsimRadarApiError(Exception):
@@ -30,6 +30,8 @@ class RadarApi(Protocol):
     """Operations required by the coordinator."""
 
     async def async_get_favorite_lists(self) -> tuple[FavoriteList, ...]: ...
+
+    async def async_get_authenticated_user(self) -> AuthenticatedUser: ...
 
     async def async_get_live_activity(self) -> dict[str, Activity]: ...
 
@@ -54,6 +56,21 @@ class FavoriteList:
     list_type: str | None
     show_in_menu: bool | None
     users: tuple[Favorite, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedUser:
+    """The VATSIM identity linked to the authenticated Radar account."""
+
+    cid: str | None
+    full_name: str | None
+
+    @property
+    def display_name(self) -> str | None:
+        """Return the account name with its CID, or whichever value is available."""
+        if self.full_name and self.cid:
+            return f"{self.full_name} (CID {self.cid})"
+        return self.full_name or self.cid
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +102,11 @@ class VatsimRadarApiClient:
         """Return the authenticated user's favorite lists."""
         payload = await self._async_get_json(RADAR_LISTS_URL, authenticated=True)
         return parse_favorite_lists(payload)
+
+    async def async_get_authenticated_user(self) -> AuthenticatedUser:
+        """Return the VATSIM identity associated with the Radar access token."""
+        payload = await self._async_get_json(RADAR_USER_URL, authenticated=True)
+        return parse_authenticated_user(payload)
 
     async def async_get_live_activity(self) -> dict[str, Activity]:
         """Return currently connected pilots and controllers, indexed by CID."""
@@ -213,6 +235,18 @@ def parse_favorite_lists(payload: Any) -> tuple[FavoriteList, ...]:
         )
 
     return tuple(favorite_lists)
+
+
+def parse_authenticated_user(payload: Any) -> AuthenticatedUser:
+    """Parse the authenticated profile returned by the Radar user endpoint."""
+    if not isinstance(payload, dict):
+        raise VatsimRadarApiError("Authenticated-user response was not an object")
+
+    cid = _optional_text(payload.get("cid"))
+    full_name = _optional_text(payload.get("fullName")) or _optional_text(
+        payload.get("name")
+    )
+    return AuthenticatedUser(cid=cid, full_name=full_name)
 
 
 def parse_live_activity(payload: Any) -> dict[str, Activity]:

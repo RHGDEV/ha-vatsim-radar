@@ -7,13 +7,16 @@ from typing import Any
 import pytest
 
 from custom_components.vatsim_radar.api import (
+    AuthenticatedUser,
     VatsimRadarApiClient,
     VatsimRadarApiError,
     VatsimRadarAuthenticationError,
     VatsimRadarInvalidTokenError,
+    parse_authenticated_user,
     parse_favorite_lists,
     parse_live_activity,
 )
+from custom_components.vatsim_radar.const import RADAR_USER_URL
 
 
 class MockResponse:
@@ -60,6 +63,38 @@ async def test_favorite_request_sends_cookie_accept_and_user_agent_headers() -> 
         "User-Agent": "HomeAssistantRuntime",
     }
     assert "Authorization" not in kwargs["headers"]
+
+
+@pytest.mark.asyncio
+async def test_authenticated_user_request_uses_profile_endpoint() -> None:
+    """Fetch the linked VATSIM identity using the Radar access-token cookie."""
+    session = MockSession(MockResponse(200, {"cid": "1350969", "fullName": "Tim Mak"}))
+    client = VatsimRadarApiClient(session, "test-token")
+
+    assert await client.async_get_authenticated_user() == AuthenticatedUser(
+        cid="1350969", full_name="Tim Mak"
+    )
+    assert session.calls[0][0] == RADAR_USER_URL
+    assert session.calls[0][1]["headers"]["Cookie"] == "access-token=test-token"
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            {"cid": "1350969", "fullName": "Tim Mak"},
+            AuthenticatedUser(cid="1350969", full_name="Tim Mak"),
+        ),
+        (
+            {"cid": "1350969", "fullName": None},
+            AuthenticatedUser(cid="1350969", full_name=None),
+        ),
+        ({"id": 37377}, AuthenticatedUser(cid=None, full_name=None)),
+    ],
+)
+def test_parse_authenticated_user(payload: Any, expected: AuthenticatedUser) -> None:
+    """Use VATSIM profile fields, not Radar's internal numeric user ID."""
+    assert parse_authenticated_user(payload) == expected
 
 
 def test_parse_multiple_lists_and_preserve_metadata() -> None:

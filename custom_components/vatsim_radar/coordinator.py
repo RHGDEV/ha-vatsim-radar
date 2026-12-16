@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .api import (
     Activity,
+    AuthenticatedUser,
     Favorite,
     FavoriteList,
     RadarApi,
@@ -56,6 +57,7 @@ class RadarSnapshot:
 
     lists: tuple[FavoriteList, ...]
     favorites: dict[str, FavoriteStatus]
+    authenticated_user: AuthenticatedUser | None = None
 
     @property
     def total_favorites(self) -> int:
@@ -90,7 +92,9 @@ class RadarSnapshot:
 
 
 def build_snapshot(
-    lists: tuple[FavoriteList, ...], activity: dict[str, Activity]
+    lists: tuple[FavoriteList, ...],
+    activity: dict[str, Activity],
+    authenticated_user: AuthenticatedUser | None = None,
 ) -> RadarSnapshot:
     """Cross-reference favorites with the live feed without dropping offline users."""
     memberships: dict[str, list[tuple[str, Favorite]]] = {}
@@ -109,6 +113,7 @@ def build_snapshot(
             )
             for cid, favorite_memberships in memberships.items()
         },
+        authenticated_user=authenticated_user,
     )
 
 
@@ -124,6 +129,7 @@ class VatsimRadarCoordinator(DataUpdateCoordinator[RadarSnapshot]):
     ) -> None:
         """Initialize the coordinator."""
         self.api = api
+        self._authenticated_user: AuthenticatedUser | None = None
         super().__init__(
             hass,
             _LOGGER,
@@ -133,12 +139,20 @@ class VatsimRadarCoordinator(DataUpdateCoordinator[RadarSnapshot]):
         )
 
     async def _async_update_data(self) -> RadarSnapshot:
-        """Fetch both upstream responses concurrently and create one snapshot."""
+        """Fetch list/activity data and load the account profile once per setup."""
         try:
-            lists, activity = await asyncio.gather(
-                self.api.async_get_favorite_lists(),
-                self.api.async_get_live_activity(),
-            )
+            if self._authenticated_user is None:
+                lists, authenticated_user, activity = await asyncio.gather(
+                    self.api.async_get_favorite_lists(),
+                    self.api.async_get_authenticated_user(),
+                    self.api.async_get_live_activity(),
+                )
+                self._authenticated_user = authenticated_user
+            else:
+                lists, activity = await asyncio.gather(
+                    self.api.async_get_favorite_lists(),
+                    self.api.async_get_live_activity(),
+                )
         except VatsimRadarAuthenticationError as err:
             raise ConfigEntryAuthFailed(
                 "The VATSIM Radar access token was rejected"
@@ -149,4 +163,4 @@ class VatsimRadarCoordinator(DataUpdateCoordinator[RadarSnapshot]):
             ) from err
         except (VatsimRadarApiError, aiohttp.ClientError, TimeoutError) as err:
             raise UpdateFailed("Unable to retrieve VATSIM Radar data") from err
-        return build_snapshot(lists, activity)
+        return build_snapshot(lists, activity, self._authenticated_user)

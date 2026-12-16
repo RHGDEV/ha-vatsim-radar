@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.loader import async_get_loaded_integration
 
-from .api import FavoriteList
+from .api import AuthenticatedUser, FavoriteList
 from .const import DOMAIN
 from .coordinator import FavoriteStatus, RadarSnapshot, VatsimRadarCoordinator
 
@@ -49,10 +49,12 @@ _COUNT_SENSORS: tuple[tuple[str, str, Callable[[RadarSnapshot], int], str], ...]
 
 
 def _build_device_info(
-    hass: HomeAssistant, entry: ConfigEntry, lists: tuple[FavoriteList, ...]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    authenticated_user: AuthenticatedUser | None = None,
 ) -> DeviceInfo:
     """Build shared device metadata from the account and installed integration."""
-    device_name = _account_device_name(lists)
+    device_name = _account_device_name(authenticated_user)
     version = async_get_loaded_integration(hass, DOMAIN).version
     assert version is not None
     return DeviceInfo(
@@ -63,14 +65,13 @@ def _build_device_info(
     )
 
 
-def _account_device_name(lists: tuple[FavoriteList, ...]) -> str:
-    """Return the unambiguous account name, falling back to the integration name."""
-    user_ids = {
-        str(favorite_list.user_id)
-        for favorite_list in lists
-        if favorite_list.user_id is not None and str(favorite_list.user_id)
-    }
-    return user_ids.pop() if len(user_ids) == 1 else "VATSIM Radar"
+def _account_device_name(authenticated_user: AuthenticatedUser | None) -> str:
+    """Name the account device from its VATSIM profile, never a Radar user ID."""
+    return (
+        authenticated_user.display_name
+        if authenticated_user and authenticated_user.display_name
+        else "VATSIM Radar"
+    )
 
 
 def _list_device_identifier(entry: ConfigEntry, list_id: str) -> tuple[str, str]:
@@ -100,7 +101,10 @@ def _all_registered_devices(device_registry: Any) -> list[Any]:
 
 
 def _reconcile_device_registry(
-    hass: HomeAssistant, entry: ConfigEntry, lists: tuple[FavoriteList, ...]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    lists: tuple[FavoriteList, ...],
+    authenticated_user: AuthenticatedUser | None = None,
 ) -> None:
     """Create the account/list devices and migrate entities onto their list device."""
     device_registry = dr.async_get(hass)
@@ -111,7 +115,7 @@ def _reconcile_device_registry(
     account_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, entry.entry_id)},
-        name=_account_device_name(lists),
+        name=_account_device_name(authenticated_user),
         manufacturer="VATSIM Radar",
         sw_version=str(version),
     )
@@ -206,8 +210,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up overview sensors and dynamically track lists and favorites."""
     coordinator: VatsimRadarCoordinator = entry.runtime_data
-    device_info = _build_device_info(hass, entry, coordinator.data.lists)
-    _reconcile_device_registry(hass, entry, coordinator.data.lists)
+    device_info = _build_device_info(hass, entry, coordinator.data.authenticated_user)
+    _reconcile_device_registry(
+        hass,
+        entry,
+        coordinator.data.lists,
+        coordinator.data.authenticated_user,
+    )
     entities: dict[str, SensorEntity] = {}
 
     def add_entity(key: str, entity: SensorEntity) -> SensorEntity | None:

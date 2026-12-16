@@ -29,6 +29,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: VatsimRadarConfigEntry) 
         timedelta(seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
     )
     await coordinator.async_config_entry_first_refresh()
+    if (
+        (profile := coordinator.data.authenticated_user)
+        and profile.display_name
+        and entry.title != profile.display_name
+    ):
+        hass.config_entries.async_update_entry(entry, title=profile.display_name)
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
