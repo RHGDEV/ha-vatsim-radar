@@ -2,7 +2,7 @@
 	"domain": "vatsim_radar",
 	"name": "VATSIM Radar",
 	"codeowners": ["@RHGDEV"],
-	"categories": ["vehicles_transport", "vehicles_transport.flights"],
+	"categories": ["vehicles_transport.flights"],
 	"config_flow": true,
 	"documentation": "https://github.com/RHGDEV/ha-vatsim-radar",
 	"iot_class": "cloud_polling",
