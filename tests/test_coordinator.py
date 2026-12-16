@@ -244,7 +244,8 @@ def test_device_info_uses_account_identifier_and_installed_version(
         device_info = _build_device_info(hass, entry, lists)
 
     assert device_info["name"] == expected_name
-    assert device_info["manufacturer"] == "0.1.0"
+    assert device_info["manufacturer"] == "VATSIM Radar"
+    assert device_info["sw_version"] == "0.1.0"
     assert device_info["identifiers"] == {(DOMAIN, "device-entry")}
 
 
@@ -306,6 +307,7 @@ def test_device_registry_reconciles_to_one_device_per_list(hass: Any) -> None:
         identifiers: set[tuple[str, str]],
         name: str,
         manufacturer: str,
+        sw_version: str,
     ) -> Any:
         device = next(
             (
@@ -324,6 +326,7 @@ def test_device_registry_reconciles_to_one_device_per_list(hass: Any) -> None:
                 name=name,
                 name_by_user=None,
                 manufacturer=manufacturer,
+                sw_version=sw_version,
             )
             devices.append(device)
         else:

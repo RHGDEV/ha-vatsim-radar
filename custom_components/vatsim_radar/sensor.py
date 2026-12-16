@@ -58,7 +58,8 @@ def _build_device_info(
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         name=device_name,
-        manufacturer=version,
+        manufacturer="VATSIM Radar",
+        sw_version=str(version),
     )
 
 
@@ -86,7 +87,8 @@ def _build_list_device_info(
     return DeviceInfo(
         identifiers={_list_device_identifier(entry, favorite_list.list_id)},
         name=favorite_list.name,
-        manufacturer=version,
+        manufacturer="VATSIM Radar",
+        sw_version=str(version),
     )
 
 
@@ -110,7 +112,8 @@ def _reconcile_device_registry(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, entry.entry_id)},
         name=_account_device_name(lists),
-        manufacturer=version,
+        manufacturer="VATSIM Radar",
+        sw_version=str(version),
     )
     keep_device_ids = {account_device.id}
     device_by_list: dict[str, str] = {}
@@ -119,7 +122,8 @@ def _reconcile_device_registry(
             config_entry_id=entry.entry_id,
             identifiers={_list_device_identifier(entry, favorite_list.list_id)},
             name=favorite_list.name,
-            manufacturer=version,
+            manufacturer="VATSIM Radar",
+            sw_version=str(version),
         )
         keep_device_ids.add(list_device.id)
         device_by_list[favorite_list.list_id] = list_device.id
@@ -190,7 +194,8 @@ def _update_list_device_names(
             config_entry_id=entry.entry_id,
             identifiers={_list_device_identifier(entry, favorite_list.list_id)},
             name=favorite_list.name,
-            manufacturer=version,
+            manufacturer="VATSIM Radar",
+            sw_version=str(version),
         )
 
 
