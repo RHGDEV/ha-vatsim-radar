@@ -125,7 +125,7 @@ def test_sensors_keep_list_owner_and_membership_comments(hass: Any) -> None:
     entry.entry_id = "sensor-entry"
 
     list_sensor = VatsimRadarListSensor(coordinator, entry, "watch")
-    favorite_sensor = VatsimRadarFavoriteSensor(coordinator, entry, "1001")
+    favorite_sensor = VatsimRadarFavoriteSensor(coordinator, entry, "1001", "watch")
 
     assert list_sensor.extra_state_attributes["user_id"] == 1234
     assert list_sensor.extra_state_attributes["users"][0] == {
@@ -141,7 +141,7 @@ def test_sensors_keep_list_owner_and_membership_comments(hass: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_list_sensors_use_separate_devices(hass: Any) -> None:
-    """Create one list device per API list and keep favorites on the account device."""
+    """Create one list device and place its favorite entities on that device."""
     favorite_lists = (
         FavoriteList(
             list_id="16413",
@@ -198,7 +198,7 @@ async def test_list_sensors_use_separate_devices(hass: Any) -> None:
     }
     assert list_sensors["16413"].name == "Favorites"
     assert favorite_sensor._attr_device_info["identifiers"] == {
-        (DOMAIN, "sensor-entry")
+        _list_device_identifier(entry, "16413")
     }
 
 
@@ -332,8 +332,8 @@ def test_sensors_use_icons_for_counts_pilots_and_controllers(hass: Any) -> None:
     entry = Mock(spec=ConfigEntry)
     entry.entry_id = "icon-entry"
 
-    pilot = VatsimRadarFavoriteSensor(coordinator, entry, "1001")
-    controller = VatsimRadarFavoriteSensor(coordinator, entry, "2002")
+    pilot = VatsimRadarFavoriteSensor(coordinator, entry, "1001", "watch")
+    controller = VatsimRadarFavoriteSensor(coordinator, entry, "2002", "watch")
     counts = (
         VatsimRadarCountSensor(
             coordinator,
@@ -417,7 +417,7 @@ async def test_removed_favorite_sensor_is_removed_from_home_assistant(
         ),
         patch(
             "custom_components.vatsim_radar.sensor.dr.async_get",
-            return_value=Mock(),
+            return_value=Mock(async_get_devices=Mock(return_value=[])),
         ),
         patch(
             "custom_components.vatsim_radar.sensor.async_get_loaded_integration",
@@ -478,7 +478,7 @@ async def test_removed_list_sensor_also_removes_its_device(hass: Any) -> None:
     entry.runtime_data = coordinator
     add_entities = Mock()
     entity_registry = Mock()
-    device_registry = Mock()
+    device_registry = Mock(async_get_devices=Mock(return_value=[]))
     listeners: list[Callable[[], None]] = []
 
     with (

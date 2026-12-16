@@ -155,11 +155,25 @@ async def async_setup_entry(
         if entity.hass is hass:
             await entity.async_remove(force_remove=True)
         er.async_get(hass).async_remove(entity_id)
-        if (
-            isinstance(entity, VatsimRadarListSensor)
-            and registry_entry.device_id is not None
-        ):
-            dr.async_get(hass).async_remove_device(registry_entry.device_id)
+
+    async def async_remove_entities(entities_to_remove: list[SensorEntity]) -> None:
+        """Remove obsolete entities, then remove now-empty list devices."""
+        list_device_ids = {
+            entity.registry_entry.device_id
+            for entity in entities_to_remove
+            if isinstance(entity, VatsimRadarListSensor)
+            and entity.registry_entry is not None
+            and entity.registry_entry.device_id is not None
+        }
+        for entity in entities_to_remove:
+            await async_remove_entity(entity)
+        entity_registry = er.async_get(hass)
+        device_registry = dr.async_get(hass)
+        for device_id in list_device_ids:
+            if not er.async_entries_for_device(
+                entity_registry, device_id, include_disabled_entities=True
+            ):
+                device_registry.async_remove_device(device_id)
 
     initial_entities: list[SensorEntity] = []
     for key, name, value, icon in _COUNT_SENSORS:
@@ -175,11 +189,19 @@ async def async_setup_entry(
 
         desired_keys = {
             f"list_{favorite_list.list_id}" for favorite_list in coordinator.data.lists
-        } | {f"favorite_{cid}" for cid in coordinator.data.favorites}
+        }
+        desired_keys.update(
+            f"favorite_{list_id}_{cid}"
+            for cid, favorite in coordinator.data.favorites.items()
+            for list_id, _membership in favorite.memberships
+        )
+        obsolete_entities: list[SensorEntity] = []
         for key, entity in tuple(entities.items()):
             if key.startswith(("list_", "favorite_")) and key not in desired_keys:
                 del entities[key]
-                hass.async_create_task(async_remove_entity(entity))
+                obsolete_entities.append(entity)
+        if obsolete_entities:
+            hass.async_create_task(async_remove_entities(obsolete_entities))
 
         new_entities: list[SensorEntity] = []
         for favorite_list in coordinator.data.lists:
@@ -195,13 +217,25 @@ async def async_setup_entry(
             if entity is not None:
                 new_entities.append(entity)
 
-        for cid in coordinator.data.favorites:
-            entity = add_entity(
-                f"favorite_{cid}",
-                VatsimRadarFavoriteSensor(coordinator, entry, cid, device_info),
-            )
-            if entity is not None:
-                new_entities.append(entity)
+        list_by_id = {
+            favorite_list.list_id: favorite_list
+            for favorite_list in coordinator.data.lists
+        }
+        for cid, favorite in coordinator.data.favorites.items():
+            for list_id, _membership in favorite.memberships:
+                favorite_list = list_by_id[list_id]
+                entity = add_entity(
+                    f"favorite_{list_id}_{cid}",
+                    VatsimRadarFavoriteSensor(
+                        coordinator,
+                        entry,
+                        cid,
+                        list_id,
+                        _build_list_device_info(hass, entry, favorite_list),
+                    ),
+                )
+                if entity is not None:
+                    new_entities.append(entity)
 
         if new_entities:
             async_add_entities(new_entities)
@@ -218,13 +252,24 @@ async def async_setup_entry(
         )
         if entity is not None:
             initial_entities.append(entity)
-    for cid in coordinator.data.favorites:
-        entity = add_entity(
-            f"favorite_{cid}",
-            VatsimRadarFavoriteSensor(coordinator, entry, cid, device_info),
-        )
-        if entity is not None:
-            initial_entities.append(entity)
+    list_by_id = {
+        favorite_list.list_id: favorite_list for favorite_list in coordinator.data.lists
+    }
+    for cid, favorite in coordinator.data.favorites.items():
+        for list_id, _membership in favorite.memberships:
+            favorite_list = list_by_id[list_id]
+            entity = add_entity(
+                f"favorite_{list_id}_{cid}",
+                VatsimRadarFavoriteSensor(
+                    coordinator,
+                    entry,
+                    cid,
+                    list_id,
+                    _build_list_device_info(hass, entry, favorite_list),
+                ),
+            )
+            if entity is not None:
+                initial_entities.append(entity)
 
     async_add_entities(initial_entities)
     entry.async_on_unload(coordinator.async_add_listener(update_dynamic_entities))
@@ -350,11 +395,15 @@ class VatsimRadarFavoriteSensor(VatsimRadarSensor):
         coordinator: VatsimRadarCoordinator,
         entry: ConfigEntry,
         cid: str,
+        list_id: str,
         device_info: DeviceInfo | None = None,
     ) -> None:
-        """Initialize a favorite status sensor."""
-        super().__init__(coordinator, entry, f"favorite_{cid}", device_info)
+        """Initialize a list membership's favorite status sensor."""
+        super().__init__(
+            coordinator, entry, f"list_{list_id}_favorite_{cid}", device_info
+        )
         self._cid = cid
+        self._list_id = list_id
 
     @property
     def _favorite(self) -> FavoriteStatus | None:
@@ -369,7 +418,12 @@ class VatsimRadarFavoriteSensor(VatsimRadarSensor):
     @property
     def available(self) -> bool:
         """Mark a removed favorite unavailable, distinct from offline."""
-        return super().available and self._favorite is not None
+        favorite = self._favorite
+        return (
+            super().available
+            and favorite is not None
+            and any(list_id == self._list_id for list_id, _ in favorite.memberships)
+        )
 
     @property
     def native_value(self) -> str | None:

@@ -9,7 +9,8 @@ are built into the integration.
 
 - Favorite-list and distinct-favorite totals, including online/offline and
   online pilot/controller counts.
-- A count sensor for each list and an online/offline sensor for each favorite.
+- One Home Assistant device per favorite list, with a list count sensor and an
+  online/offline sensor for each pilot or controller in that list.
 - Favorite-list IDs, names, colors, types, menu visibility, CIDs, names,
   comments, and user IDs are retained.
 - Online favorite attributes include callsign and applicable flight-plan,
@@ -64,11 +65,11 @@ a replacement.
 ## Entities
 
 The integration creates overview sensors for total, online, and offline
-favorites and online pilots/controllers. It also creates a count sensor for
-each favorite list and an online/offline status sensor for each distinct CID.
-Detailed activity and list metadata are available as entity attributes. A
-favorite in more than one list has one individual status sensor; each list
-sensor retains that list's own comment for the favorite.
+favorites and online pilots/controllers on the account device. Each favorite
+list has its own device, a count sensor, and an online/offline status sensor
+for each pilot or controller in that list. Detailed activity and list metadata
+are available as entity attributes. A favorite in more than one list has one
+status sensor on each corresponding list device.
 
 ## Troubleshooting
 
