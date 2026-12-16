@@ -1,115 +1,141 @@
-# VATSIM Radar for Home Assistant
+# VATSIM Radar
 
-This custom integration reads the authenticated favorite lists in your VATSIM
-Radar account and matches their CIDs against the official public VATSIM data
-feed. Lists and favorites are discovered from the API; no CIDs or list names
-are built into the integration.
+A Home Assistant integration for your authenticated VATSIM Radar account. It
+creates a device for each favorite list and sensors for the pilots and
+controllers in those lists, with live status from the public VATSIM data feed.
 
 ## Features
 
-- Favorite-list and distinct-favorite totals, including online/offline and
-  online pilot/controller counts.
-- One Home Assistant device per favorite list, with a list count sensor and an
-  online/offline sensor for each pilot or controller in that list.
-- Favorite-list IDs, names, colors, types, menu visibility, CIDs, names,
-  comments, and user IDs are retained.
-- Online favorite attributes include callsign and applicable flight-plan,
-  aircraft, frequency, altitude, groundspeed, facility, and position details.
-- List additions, removals, renames, and membership changes are picked up on
-  the next refresh. Removed list/favorite entities become unavailable; offline
-  favorites remain available and report `offline`.
-- A configurable polling interval (30–3600 seconds; 60 seconds by default),
-  concurrent upstream requests, and Home Assistant reauthentication when the
-  Radar token is rejected.
+- Discovers favorite lists and their members directly from your VATSIM Radar
+  account; list names and CIDs are not built into the integration.
+- Creates one Home Assistant device for your VATSIM account and one named
+  device for each favorite list.
+- Creates a list count sensor and an online/offline sensor for every pilot or
+  controller in that list.
+- Adds account sensors for total, online, and offline favorites and online
+  pilots and controllers.
+- Includes list metadata, member comments, and live activity details as sensor
+  attributes.
+- Updates lists and memberships dynamically. A favorite present in multiple
+  lists has a sensor on each list's device.
+- Names the account entry and device from the authenticated VATSIM name and CID
+  when available.
 
 ## Requirements
 
 - Home Assistant 2026.6.0 or newer.
-- A VATSIM Radar account and an access token copied from its authenticated
-  browser session.
+- A VATSIM Radar account with an access token from a logged-in browser session.
 - Internet access to `vatsim-radar.com` and `data.vatsim.net`.
 
-## Install with HACS
+## Installation
 
-1. In Home Assistant, open **HACS → Integrations → ⋮ → Custom repositories**.
-2. Add `https://github.com/RHGDEV/ha-vatsim-radar` and choose
-   **Integration** as the category.
-3. Install **VATSIM Radar** and restart Home Assistant. After a HACS update to
-   this integration's Python code, restart Home Assistant again so it loads the
-   new code. Reloading the integration entry only reruns the code already loaded
-   in memory.
-4. Open **Settings → Devices & services → Add integration**, search for
-   **VATSIM Radar**, and paste only the value of your `access-token` cookie.
-5. In **Configure**, set the polling interval. To replace your token, paste
-   only the new `access-token` cookie value; leave that field blank to keep the
-   currently saved token. A replacement is validated before it is saved.
+### HACS
 
-## Getting a token
+1. In Home Assistant, open **HACS > Integrations > menu > Custom repositories**.
+2. Add `https://github.com/RHGDEV/ha-vatsim-radar` and select **Integration**.
+3. Install **VATSIM Radar**.
+4. Restart Home Assistant so it loads the integration files.
 
-Sign in to VATSIM Radar through its normal VATSIM Connect login. Copy the
-value of the `access-token` cookie from your browser's site-storage/cookie tools
-and paste only that value into the integration's config flow. Do not include
-`access-token=` or other cookies from the browser's Cookie header. Do not share
-or publish the token.
-The form trims surrounding whitespace and removes one matching pair of pasted
-quotation marks before validating and storing the token.
-The integration sends it as `Cookie: access-token=<value>` with
-`Accept: application/json` to `https://vatsim-radar.com/api/user/lists`.
+### Manual installation
 
-This initial release uses a manually supplied token. The Radar API's supported
-public OAuth client, redirect, token-exchange, and refresh details are not
-established here, so the integration does not invent an OAuth or refresh
-endpoint. If a token is rejected or expires, Home Assistant asks you to enter
-a replacement.
+Copy `custom_components/vatsim_radar` into the `custom_components` directory of
+your Home Assistant configuration, then restart Home Assistant.
 
-## Entities
+## Configuration
 
-The integration creates overview sensors for total, online, and offline
-favorites and online pilots/controllers on the account device. Each favorite
-list has its own device, a count sensor, and an online/offline status sensor
-for each pilot or controller in that list. Detailed activity and list metadata
-are available as entity attributes. A favorite in more than one list has one
-status sensor on each corresponding list device.
+### Add the integration
+
+After installing and restarting Home Assistant, use this button to open the
+integration setup form:
+
+[![Open your Home Assistant instance and start setting up VATSIM Radar](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start?domain=vatsim_radar)
+
+You can also open **Settings > Devices & services > Add integration**, search
+for **VATSIM Radar**, and follow the prompts.
+
+### Get an access token
+
+1. Sign in to [VATSIM Radar](https://vatsim-radar.com) through VATSIM Connect.
+2. Open your browser's developer tools and find the `access-token` cookie for
+   `vatsim-radar.com`.
+3. Copy and paste the cookie's **value** into Home Assistant. Do not include
+   `access-token=` or any other cookies.
+
+Keep this token private. Home Assistant stores it in the integration config
+entry and sends it to VATSIM Radar as an `access-token` cookie. If the token is
+rejected or expires, Home Assistant will ask you to enter a replacement.
+
+### Integration options
+
+- **Update interval:** how often the integration refreshes data, from 30 to
+  3600 seconds. The default is 60 seconds.
+- **Access token:** optionally replace the saved token. Leave this field blank
+  to keep the existing token. A replacement is checked before it is saved.
+
+## Devices and entities
+
+Home Assistant creates one account device, named with the VATSIM profile name
+and CID when available. Each favorite list becomes its own device named after
+that list.
+
+The account device contains sensors for:
+
+- Total favorites
+- Online favorites
+- Offline favorites
+- Online pilots
+- Online controllers
+
+Each list device contains a **Favorites** count sensor and one status sensor
+for each pilot or controller in that list. A status sensor reports `online` or
+`offline`; an offline favorite remains present as an entity.
+
+Sensors expose additional data through their attributes. List attributes
+include the list ID, color, type, visibility setting, and members' CIDs, names,
+and comments. Online activity attributes can include callsign, aircraft,
+flight-plan route, altitude, groundspeed, frequency, facility, and position.
+
+List additions, removals, renames, and membership changes are picked up on the
+next refresh. Removed entities are removed from Home Assistant's entity
+registry, and empty list devices are cleaned up.
 
 ## Troubleshooting
 
-- **Invalid access token / reauthentication requested:** copy a fresh
-  value of the `access-token` cookie from a logged-in VATSIM Radar session and
-  submit only that value in the reauthentication flow.
-- **Cannot connect:** check Home Assistant's internet access and verify that
-  `vatsim-radar.com` and `data.vatsim.net` are reachable.
-- **Rate limited:** increase the update interval in the integration options.
-- **No favorite sensors:** confirm the account has favorite lists and wait for
-  a successful refresh. The list API is expected to return a top-level JSON
-  array; unexpected response formats are reported as update errors.
-- **Stale/unavailable sensors:** a failed refresh marks coordinator-backed
-  sensors unavailable until the next successful update. An offline favorite
-  is not treated as missing.
+- **The access token is rejected:** sign in to VATSIM Radar again, copy the
+  current `access-token` cookie value, and submit it in the reauthentication
+  flow.
+- **Home Assistant cannot connect:** check that Home Assistant can reach
+  `vatsim-radar.com` and `data.vatsim.net`.
+- **Requests are rate limited:** increase the update interval in the
+  integration options.
+- **Lists or members are missing:** confirm they appear in the authenticated
+  VATSIM Radar account, then wait for a refresh or reload the integration.
+- **Sensors are unavailable:** a failed refresh temporarily marks coordinator
+  entities unavailable. They update again after the next successful refresh.
+- **A HACS update does not appear after reloading the entry:** restart Home
+  Assistant after installing updated integration code. Reloading an entry
+  reuses the Python modules already loaded in memory.
 
-The integration does not log the token, attach it to entities, or include it
-in diagnostics. Home Assistant stores it in the config entry and manages that
-storage using its normal configuration/backup mechanisms. Favorite-list names,
-comments, and CIDs are account data and are exposed only as local entity
-states/attributes; treat Home Assistant access and backups accordingly.
+## Privacy
+
+The access token is not logged, exposed as a sensor attribute, or included in
+diagnostics. Favorite-list names, member names, CIDs, and comments are exposed
+in local Home Assistant entity states and attributes. Protect Home Assistant
+access and backups accordingly.
 
 ## Development
 
-Run `ruff check .`, `ruff format --check .`, and `pytest`. Tests use mocked
-responses and do not require a real token. The repository's GitHub Actions
-workflow runs these checks and HACS validation.
+Install the test dependencies with `python -m pip install -r requirements_test.txt`,
+then run:
 
-## Known limitations
+```text
+python -m ruff check .
+python -m ruff format --check .
+python -m pytest
+```
 
-- Browser-based OAuth and token refresh are not implemented because no
-  supported Radar OAuth client/refresh contract has been verified.
-- The list parser expects the endpoint's top-level response to be a JSON
-  array, as described by the currently known response shape.
-- Polling interval changes take effect after Home Assistant reloads the
-  integration.
-- HACS updates that change this integration's Python files require a Home
-  Assistant restart; reloading the integration entry does not load changed
-  Python modules.
+Tests use mocked API responses and do not require a VATSIM Radar access token.
 
 ## License
 
-MIT; see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
