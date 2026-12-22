@@ -9,10 +9,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import VatsimRadarApiClient
-from .const import CONF_ACCESS_TOKEN, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+from .const import (
+    CONF_ACCESS_TOKEN,
+    CONF_LIST_REFRESH_INTERVAL,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_LIST_REFRESH_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+)
 from .coordinator import VatsimRadarCoordinator
 
-PLATFORMS = ["sensor"]
+PLATFORMS = ["sensor", "button"]
 
 type VatsimRadarConfigEntry = ConfigEntry[VatsimRadarCoordinator]
 
@@ -27,6 +33,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: VatsimRadarConfigEntry) 
         entry,
         api,
         timedelta(seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
+        timedelta(
+            seconds=entry.options.get(
+                CONF_LIST_REFRESH_INTERVAL, DEFAULT_LIST_REFRESH_INTERVAL
+            )
+        ),
     )
     await coordinator.async_config_entry_first_refresh()
     if (

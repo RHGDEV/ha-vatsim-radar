@@ -18,6 +18,8 @@ controllers in those lists, with live status from the public VATSIM data feed.
   attributes.
 - Updates lists and memberships dynamically. A favorite present in multiple
   lists has a sensor on each list's device.
+- Polls live activity independently from favorite lists, and provides a button
+  to refresh lists immediately.
 - Names the account entry and device from the authenticated VATSIM name and CID
   when available.
 
@@ -68,7 +70,12 @@ rejected or expires, Home Assistant will ask you to enter a replacement.
 ### Integration options
 
 - **Update interval:** how often the integration refreshes data, from 30 to
-  3600 seconds. The default is 60 seconds.
+  3600 seconds. This controls live pilot/controller status; the default is 60
+  seconds.
+- **Favorite-list refresh interval:** how often favorite lists are fetched,
+  from 300 to 86400 seconds. The default is 86400 seconds (once daily). You can also press
+  **Refresh favorite lists** on the account device to fetch the latest lists
+  immediately.
 - **Access token:** optionally replace the saved token. Leave this field blank
   to keep the existing token. A replacement is checked before it is saved.
 
@@ -99,8 +106,9 @@ and comments. Online activity attributes can include callsign, aircraft,
 flight-plan route, altitude, groundspeed, frequency, facility, and position.
 
 List additions, removals, renames, and membership changes are picked up on the
-next refresh. Removed entities are removed from Home Assistant's entity
-registry, and empty list devices are cleaned up.
+next favorite-list refresh or when you press **Refresh favorite lists**.
+Removed entities are removed from Home Assistant's entity registry, and empty
+list devices are cleaned up.
 
 ## Troubleshooting
 

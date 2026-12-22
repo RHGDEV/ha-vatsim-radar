@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -132,10 +133,15 @@ class VatsimRadarCoordinator(DataUpdateCoordinator[RadarSnapshot]):
         config_entry: ConfigEntry,
         api: RadarApi,
         update_interval: timedelta,
+        list_refresh_interval: timedelta = timedelta(days=1),
     ) -> None:
         """Initialize the coordinator."""
         self.api = api
         self._authenticated_user: AuthenticatedUser | None = None
+        self._favorite_lists: tuple[FavoriteList, ...] | None = None
+        self._favorite_lists_fetched_at: float | None = None
+        self._force_favorite_lists_refresh = False
+        self.list_refresh_interval = list_refresh_interval
         super().__init__(
             hass,
             _LOGGER,
@@ -144,21 +150,37 @@ class VatsimRadarCoordinator(DataUpdateCoordinator[RadarSnapshot]):
             update_interval=update_interval,
         )
 
+    async def async_refresh_favorite_lists(self) -> None:
+        """Immediately refresh favorite lists and live activity."""
+        self._force_favorite_lists_refresh = True
+        await self.async_request_refresh()
+
     async def _async_update_data(self) -> RadarSnapshot:
-        """Fetch list/activity data and load the account profile once per setup."""
+        """Refresh live activity and refresh favorite lists on their own interval."""
+        now = time.monotonic()
+        refresh_lists = (
+            self._favorite_lists is None
+            or self._force_favorite_lists_refresh
+            or self._favorite_lists_fetched_at is None
+            or now - self._favorite_lists_fetched_at
+            >= self.list_refresh_interval.total_seconds()
+        )
+        favorite_lists: tuple[FavoriteList, ...] | None = None
+        authenticated_user: AuthenticatedUser | None = None
         try:
             if self._authenticated_user is None:
-                lists, authenticated_user, activity = await asyncio.gather(
+                favorite_lists, authenticated_user, activity = await asyncio.gather(
                     self.api.async_get_favorite_lists(),
                     self.api.async_get_authenticated_user(),
                     self.api.async_get_live_activity(),
                 )
-                self._authenticated_user = authenticated_user
-            else:
-                lists, activity = await asyncio.gather(
+            elif refresh_lists:
+                favorite_lists, activity = await asyncio.gather(
                     self.api.async_get_favorite_lists(),
                     self.api.async_get_live_activity(),
                 )
+            else:
+                activity = await self.api.async_get_live_activity()
         except VatsimRadarAuthenticationError as err:
             raise ConfigEntryAuthFailed(
                 "The VATSIM Radar access token was rejected"
@@ -169,4 +191,12 @@ class VatsimRadarCoordinator(DataUpdateCoordinator[RadarSnapshot]):
             ) from err
         except (VatsimRadarApiError, aiohttp.ClientError, TimeoutError) as err:
             raise UpdateFailed("Unable to retrieve VATSIM Radar data") from err
-        return build_snapshot(lists, activity, self._authenticated_user)
+
+        if favorite_lists is not None:
+            self._favorite_lists = favorite_lists
+            self._favorite_lists_fetched_at = time.monotonic()
+            self._force_favorite_lists_refresh = False
+        if authenticated_user is not None:
+            self._authenticated_user = authenticated_user
+        assert self._favorite_lists is not None
+        return build_snapshot(self._favorite_lists, activity, self._authenticated_user)

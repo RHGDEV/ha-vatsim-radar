@@ -15,6 +15,7 @@ from custom_components.vatsim_radar.api import (
 )
 from custom_components.vatsim_radar.const import (
     CONF_ACCESS_TOKEN,
+    CONF_LIST_REFRESH_INTERVAL,
     CONF_SCAN_INTERVAL,
     DOMAIN,
 )
@@ -164,12 +165,14 @@ async def test_options_flow_replaces_token_and_updates_interval(
             user_input={
                 CONF_ACCESS_TOKEN: "  replacement-token  ",
                 CONF_SCAN_INTERVAL: 120,
+                CONF_LIST_REFRESH_INTERVAL: 1800,
             },
         )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.data[CONF_ACCESS_TOKEN] == "replacement-token"
     assert entry.options[CONF_SCAN_INTERVAL] == 120
+    assert entry.options[CONF_LIST_REFRESH_INTERVAL] == 1800
     api_client.assert_called_once_with(ANY, "replacement-token")
     api_client.return_value.async_get_favorite_lists.assert_awaited_once()
     schedule_reload.assert_called_once_with(entry.entry_id)
@@ -187,12 +190,17 @@ async def test_options_flow_keeps_token_when_replacement_is_blank(
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(
             result["flow_id"],
-            user_input={CONF_ACCESS_TOKEN: "", CONF_SCAN_INTERVAL: 180},
+            user_input={
+                CONF_ACCESS_TOKEN: "",
+                CONF_SCAN_INTERVAL: 180,
+                CONF_LIST_REFRESH_INTERVAL: 900,
+            },
         )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.data[CONF_ACCESS_TOKEN] == "valid-token"
     assert entry.options[CONF_SCAN_INTERVAL] == 180
+    assert entry.options[CONF_LIST_REFRESH_INTERVAL] == 900
     api_client.assert_not_called()
 
 
@@ -222,6 +230,7 @@ async def test_options_flow_does_not_save_rejected_token(
             user_input={
                 CONF_ACCESS_TOKEN: "rejected-token",
                 CONF_SCAN_INTERVAL: 90,
+                CONF_LIST_REFRESH_INTERVAL: 3600,
             },
         )
 

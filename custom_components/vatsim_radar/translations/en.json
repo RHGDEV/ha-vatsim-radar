@@ -30,10 +30,11 @@
     "step": {
       "init": {
         "title": "Integration settings",
-        "description": "Choose the polling interval. To replace the access token, paste only the value of the access-token cookie; leave it blank to keep the current token.",
+        "description": "Choose how often live activity is checked and favorite lists are refreshed. Use the Refresh favorite lists button to fetch lists immediately. To replace the access token, paste only the value of the access-token cookie; leave it blank to keep the current token.",
         "data": {
           "access_token": "New VATSIM Radar access token (optional)",
-          "scan_interval": "Update interval in seconds (30–3600)"
+          "scan_interval": "Live activity update interval in seconds (30–3600)",
+          "list_refresh_interval": "Favorite-list refresh interval in seconds (300–86400)"
         }
       }
     },

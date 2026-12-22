@@ -751,6 +751,26 @@ async def test_coordinator_update_fetches_sources_and_authenticated_user(
 
     await coordinator._async_update_data()
     assert api.user_calls == 1
+    assert api.list_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_manual_refresh_fetches_favorite_lists_immediately(hass: Any) -> None:
+    """Force a list request before the configured list interval expires."""
+    api = MockApi()
+    coordinator = _coordinator(hass, api)
+    await coordinator._async_update_data()
+    assert api.list_calls == 1
+
+    with patch.object(
+        coordinator,
+        "async_request_refresh",
+        new=AsyncMock(side_effect=coordinator._async_update_data),
+    ) as request_refresh:
+        await coordinator.async_refresh_favorite_lists()
+
+    request_refresh.assert_awaited_once()
+    assert api.list_calls == 2
 
 
 @pytest.mark.asyncio

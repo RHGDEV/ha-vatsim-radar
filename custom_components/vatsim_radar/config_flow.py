@@ -22,10 +22,14 @@ from .api import (
 )
 from .const import (
     CONF_ACCESS_TOKEN,
+    CONF_LIST_REFRESH_INTERVAL,
     CONF_SCAN_INTERVAL,
+    DEFAULT_LIST_REFRESH_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAX_LIST_REFRESH_INTERVAL,
     MAX_SCAN_INTERVAL,
+    MIN_LIST_REFRESH_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
 
@@ -136,7 +140,15 @@ class VatsimRadarOptionsFlow(config_entries.OptionsFlowWithReload):
         errors: dict[str, str] = {}
         if user_input is not None:
             access_token = user_input.get(CONF_ACCESS_TOKEN)
-            options = {CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL]}
+            options = {
+                CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
+                CONF_LIST_REFRESH_INTERVAL: user_input.get(
+                    CONF_LIST_REFRESH_INTERVAL,
+                    self.config_entry.options.get(
+                        CONF_LIST_REFRESH_INTERVAL, DEFAULT_LIST_REFRESH_INTERVAL
+                    ),
+                ),
+            }
             if access_token:
                 try:
                     access_token = await _async_validate_access_token(
@@ -186,6 +198,19 @@ class VatsimRadarOptionsFlow(config_entries.OptionsFlowWithReload):
                     ): vol.All(
                         vol.Coerce(int),
                         vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL),
+                    ),
+                    vol.Required(
+                        CONF_LIST_REFRESH_INTERVAL,
+                        default=self.config_entry.options.get(
+                            CONF_LIST_REFRESH_INTERVAL,
+                            DEFAULT_LIST_REFRESH_INTERVAL,
+                        ),
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(
+                            min=MIN_LIST_REFRESH_INTERVAL,
+                            max=MAX_LIST_REFRESH_INTERVAL,
+                        ),
                     ),
                 }
             ),
