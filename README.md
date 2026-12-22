@@ -134,6 +134,13 @@ diagnostics. Favorite-list names, member names, CIDs, and comments are exposed
 in local Home Assistant entity states and attributes. Protect Home Assistant
 access and backups accordingly.
 
+## Removing the integration
+
+In Home Assistant, open **Settings > Devices & services**, select **VATSIM
+Radar**, open the menu, and choose **Delete**. This removes the config entry,
+its entities, and the access token stored by Home Assistant. No separate device
+or network cleanup is needed.
+
 ## Development
 
 Install the test dependencies with `python -m pip install -r requirements_test.txt`,

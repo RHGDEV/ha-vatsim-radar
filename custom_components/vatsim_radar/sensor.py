@@ -12,12 +12,14 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.loader import async_get_loaded_integration
 
 from .api import AuthenticatedUser, FavoriteList
 from .const import DOMAIN
 from .coordinator import FavoriteStatus, RadarSnapshot, VatsimRadarCoordinator
+from .entity import VatsimRadarEntity
+
+PARALLEL_UPDATES = 0
 
 _COUNT_SENSORS: tuple[tuple[str, str, Callable[[RadarSnapshot], int], str], ...] = (
     (
@@ -361,26 +363,8 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(update_dynamic_entities))
 
 
-class VatsimRadarSensor(CoordinatorEntity[VatsimRadarCoordinator], SensorEntity):
-    """Common device and coordinator behavior for integration sensors."""
-
-    _attr_has_entity_name = True
-
-    def __init__(
-        self,
-        coordinator: VatsimRadarCoordinator,
-        entry: ConfigEntry,
-        key: str,
-        device_info: DeviceInfo | None = None,
-    ) -> None:
-        """Initialize a sensor with a stable unique ID."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{entry.entry_id}_{key}"
-        self._attr_device_info = device_info or DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="VATSIM Radar",
-            manufacturer="VATSIM Radar",
-        )
+class VatsimRadarSensor(VatsimRadarEntity, SensorEntity):
+    """Common sensor behavior for integration entities."""
 
 
 class VatsimRadarCountSensor(VatsimRadarSensor):

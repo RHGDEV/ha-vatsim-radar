@@ -46,8 +46,18 @@ async def test_valid_token_creates_entry_with_normalized_value(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {CONF_ACCESS_TOKEN: "valid-token"}
+    assert result["result"].unique_id == DOMAIN
     api_client.assert_called_once_with(ANY, "valid-token")
     api_client.return_value.async_get_favorite_lists.assert_awaited_once()
+
+    duplicate = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    duplicate = await hass.config_entries.flow.async_configure(
+        duplicate["flow_id"], user_input={CONF_ACCESS_TOKEN: "another-token"}
+    )
+    assert duplicate["type"] is FlowResultType.ABORT
+    assert duplicate["reason"] == "already_configured"
 
 
 @pytest.mark.asyncio
@@ -66,9 +76,12 @@ async def test_invalid_token_shows_auth_error_without_exposing_value(
         ) as api_client,
     ):
         api_client.return_value.async_get_favorite_lists = AsyncMock(
-            side_effect=VatsimRadarAuthenticationError(
-                "VATSIM Radar rejected the access token"
-            )
+            side_effect=[
+                VatsimRadarAuthenticationError(
+                    "VATSIM Radar rejected the access token"
+                ),
+                (),
+            ]
         )
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": SOURCE_USER}
@@ -83,6 +96,11 @@ async def test_invalid_token_shows_auth_error_without_exposing_value(
     assert secret not in caplog.text
     assert secret not in str(result)
 
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
 
 @pytest.mark.asyncio
 async def test_malformed_token_is_rejected_before_request(
@@ -92,6 +110,7 @@ async def test_malformed_token_is_rejected_before_request(
     with patch(
         "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
     ) as api_client:
+        api_client.return_value.async_get_favorite_lists = AsyncMock(return_value=())
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": SOURCE_USER}
         )
@@ -103,6 +122,11 @@ async def test_malformed_token_is_rejected_before_request(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"]["base"] == "invalid_token"
     api_client.assert_not_called()
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.parametrize(
@@ -127,7 +151,7 @@ async def test_rate_limit_and_connectivity_errors_are_distinct(
         ) as api_client,
     ):
         api_client.return_value.async_get_favorite_lists = AsyncMock(
-            side_effect=failure
+            side_effect=[failure, ()]
         )
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": SOURCE_USER}
@@ -139,6 +163,11 @@ async def test_rate_limit_and_connectivity_errors_are_distinct(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"]["base"] == expected_error
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.asyncio
@@ -220,9 +249,12 @@ async def test_options_flow_does_not_save_rejected_token(
         ) as api_client,
     ):
         api_client.return_value.async_get_favorite_lists = AsyncMock(
-            side_effect=VatsimRadarAuthenticationError(
-                "VATSIM Radar rejected the access token"
-            )
+            side_effect=[
+                VatsimRadarAuthenticationError(
+                    "VATSIM Radar rejected the access token"
+                ),
+                (),
+            ]
         )
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(
@@ -238,6 +270,55 @@ async def test_options_flow_does_not_save_rejected_token(
     assert result["errors"]["base"] == "invalid_auth"
     assert entry.data[CONF_ACCESS_TOKEN] == "valid-token"
     assert entry.options == {}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_ACCESS_TOKEN: "replacement-token",
+            CONF_SCAN_INTERVAL: 90,
+            CONF_LIST_REFRESH_INTERVAL: 3600,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ACCESS_TOKEN] == "replacement-token"
+
+
+@pytest.mark.asyncio
+async def test_reauth_flow_replaces_rejected_token(
+    hass, enable_custom_integrations
+) -> None:
+    """Allow the user to recover by replacing an expired token."""
+    entry = await _create_config_entry(hass)
+    with (
+        patch(
+            "custom_components.vatsim_radar.config_flow.async_get_clientsession",
+            return_value=object(),
+        ),
+        patch(
+            "custom_components.vatsim_radar.config_flow.VatsimRadarApiClient"
+        ) as api_client,
+    ):
+        api_client.return_value.async_get_favorite_lists = AsyncMock(
+            side_effect=[
+                VatsimRadarAuthenticationError(
+                    "VATSIM Radar rejected the access token"
+                ),
+                (),
+            ]
+        )
+        result = await entry.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_ACCESS_TOKEN: "refreshed-token"}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"]["base"] == "invalid_auth"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_ACCESS_TOKEN: "refreshed-token"}
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_ACCESS_TOKEN] == "refreshed-token"
 
 
 async def _create_config_entry(hass) -> ConfigEntry:
