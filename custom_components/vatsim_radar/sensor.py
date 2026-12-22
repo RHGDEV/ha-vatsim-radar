@@ -135,6 +135,7 @@ def _reconcile_device_registry(
     desired_entity_devices = {
         f"{entry.entry_id}_{key}": account_device.id for key, _, _, _ in _COUNT_SENSORS
     }
+    desired_entity_devices[f"{entry.entry_id}_account_owner_online"] = account_device.id
     for favorite_list in lists:
         device_id = device_by_list[favorite_list.list_id]
         desired_entity_devices[f"{entry.entry_id}_list_{favorite_list.list_id}"] = (
@@ -261,6 +262,12 @@ async def async_setup_entry(
         )
         entities[key] = entity
         initial_entities.append(entity)
+
+    account_online_entity = VatsimRadarAccountOnlineSensor(
+        coordinator, entry, device_info
+    )
+    entities["account_owner_online"] = account_online_entity
+    initial_entities.append(account_online_entity)
 
     def update_dynamic_entities() -> None:
         """Reconcile dynamic entities with the latest favorite lists."""
@@ -399,6 +406,36 @@ class VatsimRadarCountSensor(VatsimRadarSensor):
     def native_value(self) -> int:
         """Return the current count."""
         return self._value(self.coordinator.data)
+
+
+class VatsimRadarAccountOnlineSensor(VatsimRadarSensor):
+    """Report whether the authenticated VATSIM account owner is online."""
+
+    def __init__(
+        self,
+        coordinator: VatsimRadarCoordinator,
+        entry: ConfigEntry,
+        device_info: DeviceInfo | None = None,
+    ) -> None:
+        """Initialize the owner status on the account device."""
+        super().__init__(coordinator, entry, "account_owner_online", device_info)
+        self._attr_name = "Owner online"
+        self._attr_icon = "mdi:account-check"
+
+    @property
+    def available(self) -> bool:
+        """Require a known VATSIM CID to determine the account owner's status."""
+        return (
+            super().available and self.coordinator.data.account_owner_online is not None
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """Return online/offline from the latest public VATSIM data feed."""
+        is_online = self.coordinator.data.account_owner_online
+        if is_online is None:
+            return None
+        return "online" if is_online else "offline"
 
 
 class VatsimRadarListSensor(VatsimRadarSensor):

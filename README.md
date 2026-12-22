@@ -85,10 +85,13 @@ The account device contains sensors for:
 - Offline favorites
 - Online pilots
 - Online controllers
+- Whether the authenticated account owner is online
 
 Each list device contains a **Favorites** count sensor and one status sensor
-for each pilot or controller in that list. A status sensor reports `online` or
-`offline`; an offline favorite remains present as an entity.
+for each pilot or controller in that list. The owner status and member status
+sensors report `online` or `offline`; an offline favorite remains present as
+an entity. Owner status uses the CID from the authenticated VATSIM profile and
+is unavailable if the profile does not provide a CID.
 
 Sensors expose additional data through their attributes. List attributes
 include the list ID, color, type, visibility setting, and members' CIDs, names,

@@ -27,6 +27,7 @@ from custom_components.vatsim_radar.coordinator import (
     build_snapshot,
 )
 from custom_components.vatsim_radar.sensor import (
+    VatsimRadarAccountOnlineSensor,
     VatsimRadarCountSensor,
     VatsimRadarFavoriteSensor,
     VatsimRadarListSensor,
@@ -95,6 +96,26 @@ def test_online_pilots_and_controllers_are_counted_separately() -> None:
     assert snapshot.favorites["2002"].activity.frequency == "119.900"
 
 
+def test_account_owner_online_status_uses_authenticated_cid() -> None:
+    """Track the authenticated owner even when they are not a favorite."""
+    owner = AuthenticatedUser(cid="37377", full_name="VATSIM User")
+    online = build_snapshot(
+        (),
+        {
+            "37377": Activity(
+                cid="37377", name="VATSIM User", callsign="KSEA_TWR", kind="controller"
+            )
+        },
+        owner,
+    )
+    offline = build_snapshot((), {}, owner)
+    unknown = build_snapshot((), {}, AuthenticatedUser(cid=None, full_name="User"))
+
+    assert online.account_owner_online is True
+    assert offline.account_owner_online is False
+    assert unknown.account_owner_online is None
+
+
 def test_favorite_in_multiple_lists_has_one_status_and_all_comments() -> None:
     """Keep per-list comments while counting a repeated CID only once."""
     first_list = _favorite_list()[0]
@@ -138,6 +159,28 @@ def test_sensors_keep_list_owner_and_membership_comments(hass: Any) -> None:
     assert favorite_sensor.extra_state_attributes["lists"][0]["user_id"] == 1234
     assert list_sensor.icon == "mdi:format-list-bulleted"
     assert favorite_sensor.icon == "mdi:account-off"
+
+
+def test_account_owner_online_sensor_reports_live_status(hass: Any) -> None:
+    """Expose owner status from the authenticated profile CID on account device."""
+    owner = AuthenticatedUser(cid="37377", full_name="VATSIM User")
+    coordinator = _coordinator(hass, MockApi())
+    coordinator.data = build_snapshot(
+        (),
+        {
+            "37377": Activity(
+                cid="37377", name="VATSIM User", callsign="KSEA_TWR", kind="controller"
+            )
+        },
+        owner,
+    )
+    entry = Mock(spec=ConfigEntry)
+    entry.entry_id = "owner-status-entry"
+    sensor = VatsimRadarAccountOnlineSensor(coordinator, entry)
+
+    assert sensor.native_value == "online"
+    assert sensor.unique_id == "owner-status-entry_account_owner_online"
+    assert sensor.icon == "mdi:account-check"
 
 
 @pytest.mark.asyncio

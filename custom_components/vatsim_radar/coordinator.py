@@ -58,6 +58,7 @@ class RadarSnapshot:
     lists: tuple[FavoriteList, ...]
     favorites: dict[str, FavoriteStatus]
     authenticated_user: AuthenticatedUser | None = None
+    account_owner_online: bool | None = None
 
     @property
     def total_favorites(self) -> int:
@@ -114,6 +115,11 @@ def build_snapshot(
             for cid, favorite_memberships in memberships.items()
         },
         authenticated_user=authenticated_user,
+        account_owner_online=(
+            authenticated_user.cid in activity
+            if authenticated_user and authenticated_user.cid
+            else None
+        ),
     )
 
 
