@@ -6,7 +6,7 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import aiohttp
 import pytest
-from homeassistant.config_entries import SOURCE_USER, ConfigEntry
+from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntry
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.vatsim_radar.api import (
@@ -90,15 +90,15 @@ async def test_invalid_token_shows_auth_error_without_exposing_value(
             result["flow_id"],
             user_input={CONF_ACCESS_TOKEN: secret},
         )
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"]["base"] == "invalid_auth"
+        assert secret not in caplog.text
+        assert secret not in str(result)
 
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"]["base"] == "invalid_auth"
-    assert secret not in caplog.text
-    assert secret not in str(result)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
+        )
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
-    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -118,14 +118,14 @@ async def test_malformed_token_is_rejected_before_request(
             result["flow_id"],
             user_input={CONF_ACCESS_TOKEN: '"unfinished'},
         )
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"]["base"] == "invalid_token"
+        api_client.assert_not_called()
 
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"]["base"] == "invalid_token"
-    api_client.assert_not_called()
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
+        )
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
-    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -160,13 +160,13 @@ async def test_rate_limit_and_connectivity_errors_are_distinct(
             result["flow_id"],
             user_input={CONF_ACCESS_TOKEN: "test-token"},
         )
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"]["base"] == expected_error
 
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"]["base"] == expected_error
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
+        )
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input={CONF_ACCESS_TOKEN: "working-token"}
-    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -265,20 +265,20 @@ async def test_options_flow_does_not_save_rejected_token(
                 CONF_LIST_REFRESH_INTERVAL: 3600,
             },
         )
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"]["base"] == "invalid_auth"
+        assert entry.data[CONF_ACCESS_TOKEN] == "valid-token"
+        assert entry.options == {}
 
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"]["base"] == "invalid_auth"
-    assert entry.data[CONF_ACCESS_TOKEN] == "valid-token"
-    assert entry.options == {}
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_ACCESS_TOKEN: "replacement-token",
+                CONF_SCAN_INTERVAL: 90,
+                CONF_LIST_REFRESH_INTERVAL: 3600,
+            },
+        )
 
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_ACCESS_TOKEN: "replacement-token",
-            CONF_SCAN_INTERVAL: 90,
-            CONF_LIST_REFRESH_INTERVAL: 3600,
-        },
-    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.data[CONF_ACCESS_TOKEN] == "replacement-token"
 
@@ -306,7 +306,11 @@ async def test_reauth_flow_replaces_rejected_token(
                 (),
             ]
         )
-        result = await entry.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id},
+            data=entry.data,
+        )
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input={CONF_ACCESS_TOKEN: "refreshed-token"}
         )
