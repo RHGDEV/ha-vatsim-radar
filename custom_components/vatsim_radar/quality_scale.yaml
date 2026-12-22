@@ -6,8 +6,10 @@ rules:
   appropriate-polling:
     status: todo
     comment: The polling interval is user-configurable in the options flow.
-  brands: todo
-  common-modules: todo
+  brands:
+    status: todo
+    comment: The integration is custom and keeps its brand image locally; the scale rule asks for assets in the core brands repository.
+  common-modules: done
   config-flow: done
   config-flow-test-coverage: todo
   dependency-transparency: done
@@ -19,7 +21,7 @@ rules:
     comment: This integration does not provide any conditions.
   docs-high-level-description: done
   docs-installation-instructions: done
-  docs-removal-instructions: todo
+  docs-removal-instructions: done
   docs-triggers:
     status: exempt
     comment: This integration does not provide any triggers.
@@ -43,7 +45,7 @@ rules:
   log-when-unavailable:
     status: todo
     comment: The coordinator raises UpdateFailed instead of UpdateFailedUnreachable.
-  parallel-updates: todo
+  parallel-updates: done
   reauthentication-flow: done
   test-coverage: todo
 
